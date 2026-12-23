@@ -1,13 +1,16 @@
 export type User = {
     id: number;
+    first_name: string;
+    last_name: string;
+    /** Derived on the server: first name then last name. */
     name: string;
     email: string;
     avatar?: string;
     email_verified_at: string | null;
-    two_factor_enabled?: boolean;
-    created_at: string;
-    updated_at: string;
-    [key: string]: unknown;
+    google_email: string | null;
+    google_drive: boolean;
+    is_platform_admin: boolean;
+    locale: 'th' | 'en' | null;
 };
 
 export type Auth = {
@@ -16,6 +19,9 @@ export type Auth = {
 
 export type Passkey = {
     id: number;
+    first_name: string;
+    last_name: string;
+    /** Derived on the server: first name then last name. */
     name: string;
     authenticator: string | null;
     created_at_diff: string;

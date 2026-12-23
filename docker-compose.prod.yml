@@ -1,0 +1,46 @@
+# Dokploy "Compose" service for GibiLMS (docs/deployment.md).
+# Postgres runs as a separate Dokploy Database so Dokploy's hourly R2 backup
+# applies to it; these services reach it over dokploy-network.
+#
+# Set in Dokploy > Environment: IMAGE_TAG plus every variable in .env.example
+# (APP_KEY, APP_URL, DB_*, FASTUNB_*, R2/AWS_*, GOOGLE_*).
+
+x-app: &app
+    image: ghcr.io/gbruunb/gibilms:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    env_file: .env
+    networks:
+        - dokploy-network
+
+services:
+    web:
+        <<: *app
+        command: ['web']
+        environment:
+            # Migrations run before the new web container starts serving.
+            RUN_MIGRATIONS: 'true'
+        expose:
+            - '8080'
+        healthcheck:
+            test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:8080/up']
+            interval: 30s
+            timeout: 5s
+            start_period: 30s
+            retries: 3
+
+    worker:
+        <<: *app
+        command: ['worker']
+        # queue:work exits after --max-time; restart brings it back with new code.
+        stop_grace_period: 60s
+
+    scheduler:
+        <<: *app
+        command: ['scheduler']
+        # Exactly one scheduler (spec).
+        deploy:
+            replicas: 1
+
+networks:
+    dokploy-network:
+        external: true

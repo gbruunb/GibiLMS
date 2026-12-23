@@ -1,12 +1,19 @@
 import { useSyncExternalStore } from 'react';
+import { flushSync } from 'react-dom';
 
 export type ResolvedAppearance = 'light' | 'dark';
 export type Appearance = ResolvedAppearance | 'system';
 
+/** Viewport point the circular reveal grows from, usually the clicked button. */
+export type RevealOrigin = { x: number; y: number };
+
 export type UseAppearanceReturn = {
     readonly appearance: Appearance;
     readonly resolvedAppearance: ResolvedAppearance;
-    readonly updateAppearance: (mode: Appearance) => void;
+    readonly updateAppearance: (
+        mode: Appearance,
+        origin?: RevealOrigin,
+    ) => void;
 };
 
 const listeners = new Set<() => void>();
@@ -87,6 +94,43 @@ export function initializeTheme(): void {
     mediaQuery()?.addEventListener('change', handleSystemThemeChange);
 }
 
+/**
+ * Runs the theme change inside a View Transition so the new theme grows as a
+ * circle from the origin (CSS in app.css). Falls back to an instant switch when
+ * the theme does not visibly change, the browser lacks View Transitions, or the
+ * user prefers reduced motion.
+ */
+function revealTheme(
+    changesTheme: boolean,
+    commit: () => void,
+    origin?: RevealOrigin,
+): void {
+    const reduceMotion = window.matchMedia(
+        '(prefers-reduced-motion: reduce)',
+    ).matches;
+
+    if (!changesTheme || reduceMotion || !document.startViewTransition) {
+        commit();
+
+        return;
+    }
+
+    const x = origin?.x ?? window.innerWidth / 2;
+    const y = origin?.y ?? window.innerHeight / 2;
+    const radius = Math.hypot(
+        Math.max(x, window.innerWidth - x),
+        Math.max(y, window.innerHeight - y),
+    );
+    const root = document.documentElement.style;
+
+    root.setProperty('--reveal-x', `${x}px`);
+    root.setProperty('--reveal-y', `${y}px`);
+    root.setProperty('--reveal-r', `${radius}px`);
+
+    // flushSync lets React paint the new theme before the "new" snapshot is taken.
+    document.startViewTransition(() => flushSync(commit));
+}
+
 export function useAppearance(): UseAppearanceReturn {
     const appearance: Appearance = useSyncExternalStore(
         subscribe,
@@ -98,17 +142,28 @@ export function useAppearance(): UseAppearanceReturn {
         ? 'dark'
         : 'light';
 
-    const updateAppearance = (mode: Appearance): void => {
-        currentAppearance = mode;
+    const updateAppearance = (
+        mode: Appearance,
+        origin?: RevealOrigin,
+    ): void => {
+        const commit = (): void => {
+            currentAppearance = mode;
 
-        // Store in localStorage for client-side persistence...
-        localStorage.setItem('appearance', mode);
+            // Store in localStorage for client-side persistence...
+            localStorage.setItem('appearance', mode);
 
-        // Store in cookie for SSR...
-        setCookie('appearance', mode);
+            // Store in cookie so the server renders the right theme first...
+            setCookie('appearance', mode);
 
-        applyTheme(mode);
-        notify();
+            applyTheme(mode);
+            notify();
+        };
+
+        revealTheme(
+            isDarkMode(mode) !== isDarkMode(currentAppearance),
+            commit,
+            origin,
+        );
     };
 
     return { appearance, resolvedAppearance, updateAppearance } as const;

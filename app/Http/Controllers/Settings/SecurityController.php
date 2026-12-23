@@ -5,7 +5,11 @@ namespace App\Http\Controllers\Settings;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\PasswordUpdateRequest;
 use App\Http\Requests\Settings\TwoFactorAuthenticationRequest;
+use App\Support\Auth\LogoutOtherDevices;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -38,6 +42,18 @@ class SecurityController extends Controller
                     ->all()
                 : [],
             'passwordRules' => Password::defaults()->toPasswordRulesString(),
+            'sessions' => DB::table('sessions')
+                ->where('user_id', $request->user()->id)
+                ->orderByDesc('last_activity')
+                ->get(['id', 'ip_address', 'user_agent', 'last_activity'])
+                ->map(fn ($s) => [
+                    'id' => hash('sha256', (string) $s->id),
+                    'ip' => $s->ip_address,
+                    'agent' => $s->user_agent,
+                    'lastActive' => CarbonImmutable::createFromTimestamp((int) $s->last_activity)->toIso8601String(),
+                    'current' => $s->id === $request->session()->getId(),
+                ])->values()->all(),
+            'googleEmail' => $request->user()->googleAccount?->email,
         ];
 
         if (Features::canManageTwoFactorAuthentication()) {
@@ -53,13 +69,27 @@ class SecurityController extends Controller
     /**
      * Update the user's password.
      */
-    public function update(PasswordUpdateRequest $request): RedirectResponse
+    public function update(PasswordUpdateRequest $request, LogoutOtherDevices $logout): RedirectResponse
     {
         $request->user()->update([
             'password' => $request->password,
         ]);
 
+        // A changed password ends every other session (backend-design section 10).
+        $logout->handle($request->user(), $request->session()->getId());
+
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Password updated.')]);
+
+        return back();
+    }
+
+    /**
+     * "Sign out other devices" on the security page.
+     */
+    public function logoutOthers(Request $request, LogoutOtherDevices $logout): RedirectResponse
+    {
+        $count = $logout->handle($request->user(), $request->session()->getId());
+        Inertia::flash('toast', ['type' => 'success', 'message' => trans_choice('Signed out of :count other device.|Signed out of :count other devices.', $count, ['count' => $count])]);
 
         return back();
     }

@@ -1,4 +1,5 @@
 import type { Auth } from '@/types/auth';
+import type { InstitutionSummary, Membership } from '@/types/lms';
 
 declare module 'react' {
     interface InputHTMLAttributes<T> {
@@ -11,6 +12,11 @@ declare module '@inertiajs/core' {
         sharedPageProps: {
             name: string;
             auth: Auth;
+            currentInstitution: InstitutionSummary | null;
+            memberships: Membership[];
+            locale: 'th' | 'en';
+            unreadNotifications: number;
+            translations: Record<string, string>;
             sidebarOpen: boolean;
             [key: string]: unknown;
         };

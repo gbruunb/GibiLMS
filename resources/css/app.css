@@ -7,11 +7,14 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/*
+ * GibiLMS design tokens. Rationale and contrast results: docs/design-system.md
+ * Every text/background pair below passes WCAG 2.2 AA in both themes.
+ */
+
 @theme {
     --font-sans:
-        'Instrument Sans', ui-sans-serif, system-ui, sans-serif,
-        'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol',
-        'Noto Color Emoji';
+        'IBM Plex Sans Thai Looped', ui-sans-serif, system-ui, sans-serif;
 
     --radius-lg: var(--radius);
     --radius-md: calc(var(--radius) - 2px);
@@ -59,77 +62,156 @@
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-ring: var(--sidebar-ring);
+
+    /* Submission states: always shown with an icon and a text label, never color alone. */
+    --color-status-todo: var(--status-todo);
+    --color-status-todo-soft: var(--status-todo-soft);
+    --color-status-submitted: var(--status-submitted);
+    --color-status-submitted-soft: var(--status-submitted-soft);
+    --color-status-graded: var(--status-graded);
+    --color-status-graded-soft: var(--status-graded-soft);
+    --color-status-returned: var(--status-returned);
+    --color-status-returned-soft: var(--status-returned-soft);
+    --color-status-excused: var(--status-excused);
+    --color-status-excused-soft: var(--status-excused-soft);
+    --color-status-late: var(--status-late);
+    --color-status-late-soft: var(--status-late-soft);
+    --color-status-missing: var(--status-missing);
+    --color-status-missing-soft: var(--status-missing-soft);
+
+    /* Private comments use their own surface so nobody mistakes them for public ones (COM-1). */
+    --color-private: var(--private);
+    --color-private-soft: var(--private-soft);
+
+    /* Motion */
+    --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+    --animate-skeleton: skeleton-shimmer 1.8s ease-in-out infinite;
+    --animate-toast-countdown: toast-countdown linear forwards;
+
+    @keyframes skeleton-shimmer {
+        0% {
+            background-position: 100% 0;
+        }
+        100% {
+            background-position: -100% 0;
+        }
+    }
+
+    @keyframes toast-countdown {
+        from {
+            transform: scaleX(1);
+        }
+        to {
+            transform: scaleX(0);
+        }
+    }
 }
 
 :root {
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
+    --background: oklch(0.99 0.002 230);
+    --foreground: oklch(0.22 0.015 240);
     --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
+    --card-foreground: oklch(0.22 0.015 240);
     --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --destructive-foreground: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.87 0 0);
-    --chart-1: oklch(0.646 0.222 41.116);
-    --chart-2: oklch(0.6 0.118 184.704);
-    --chart-3: oklch(0.398 0.07 227.392);
-    --chart-4: oklch(0.828 0.189 84.429);
-    --chart-5: oklch(0.769 0.188 70.08);
-    --radius: 0.625rem;
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.87 0 0);
+    --popover-foreground: oklch(0.22 0.015 240);
+    --primary: oklch(0.46 0.09 195);
+    --primary-foreground: oklch(0.99 0.004 195);
+    --secondary: oklch(0.965 0.005 230);
+    --secondary-foreground: oklch(0.22 0.015 240);
+    --muted: oklch(0.965 0.005 230);
+    --muted-foreground: oklch(0.5 0.015 240);
+    --accent: oklch(0.955 0.014 195);
+    --accent-foreground: oklch(0.22 0.015 240);
+    --destructive: oklch(0.53 0.2 27);
+    --destructive-foreground: oklch(0.53 0.2 27);
+    --border: oklch(0.91 0.006 230);
+    --input: oklch(0.64 0.01 240);
+    --ring: oklch(0.46 0.09 195);
+    --chart-1: oklch(0.46 0.09 195);
+    --chart-2: oklch(0.48 0.14 255);
+    --chart-3: oklch(0.5 0.12 65);
+    --chart-4: oklch(0.46 0.11 150);
+    --chart-5: oklch(0.48 0.06 290);
+    --radius: 0.5rem;
+    --sidebar: oklch(0.975 0.004 230);
+    --sidebar-foreground: oklch(0.22 0.015 240);
+    --sidebar-primary: oklch(0.46 0.09 195);
+    --sidebar-primary-foreground: oklch(0.99 0.004 195);
+    --sidebar-accent: oklch(0.94 0.014 195);
+    --sidebar-accent-foreground: oklch(0.22 0.015 240);
+    --sidebar-border: oklch(0.91 0.006 230);
+    --sidebar-ring: oklch(0.46 0.09 195);
+
+    --status-todo: oklch(0.45 0.02 240);
+    --status-todo-soft: oklch(0.95 0.006 240);
+    --status-submitted: oklch(0.48 0.14 255);
+    --status-submitted-soft: oklch(0.95 0.025 255);
+    --status-graded: oklch(0.46 0.11 150);
+    --status-graded-soft: oklch(0.95 0.03 150);
+    --status-returned: oklch(0.5 0.12 65);
+    --status-returned-soft: oklch(0.96 0.04 80);
+    --status-excused: oklch(0.48 0.06 290);
+    --status-excused-soft: oklch(0.95 0.015 290);
+    --status-late: oklch(0.52 0.15 45);
+    --status-late-soft: oklch(0.96 0.03 50);
+    --status-missing: oklch(0.52 0.19 25);
+    --status-missing-soft: oklch(0.95 0.03 25);
+
+    --private: oklch(0.48 0.06 290);
+    --private-soft: oklch(0.97 0.012 290);
 }
 
 .dark {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.145 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.145 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.985 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.396 0.141 25.723);
-    --destructive-foreground: oklch(0.637 0.237 25.331);
-    --border: oklch(0.269 0 0);
-    --input: oklch(0.269 0 0);
-    --ring: oklch(0.439 0 0);
-    --chart-1: oklch(0.488 0.243 264.376);
-    --chart-2: oklch(0.696 0.17 162.48);
-    --chart-3: oklch(0.769 0.188 70.08);
-    --chart-4: oklch(0.627 0.265 303.9);
-    --chart-5: oklch(0.645 0.246 16.439);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.985 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(0.269 0 0);
-    --sidebar-ring: oklch(0.439 0 0);
+    --background: oklch(0.17 0.01 240);
+    --foreground: oklch(0.95 0.005 240);
+    --card: oklch(0.2 0.012 240);
+    --card-foreground: oklch(0.95 0.005 240);
+    --popover: oklch(0.2 0.012 240);
+    --popover-foreground: oklch(0.95 0.005 240);
+    --primary: oklch(0.76 0.09 190);
+    --primary-foreground: oklch(0.2 0.03 200);
+    --secondary: oklch(0.25 0.012 240);
+    --secondary-foreground: oklch(0.95 0.005 240);
+    --muted: oklch(0.25 0.012 240);
+    --muted-foreground: oklch(0.72 0.012 240);
+    --accent: oklch(0.27 0.02 200);
+    --accent-foreground: oklch(0.95 0.005 240);
+    --destructive: oklch(0.68 0.18 25);
+    --destructive-foreground: oklch(0.68 0.18 25);
+    --border: oklch(0.3 0.012 240);
+    --input: oklch(0.52 0.012 240);
+    --ring: oklch(0.76 0.09 190);
+    --chart-1: oklch(0.76 0.09 190);
+    --chart-2: oklch(0.8 0.1 255);
+    --chart-3: oklch(0.83 0.11 75);
+    --chart-4: oklch(0.8 0.1 150);
+    --chart-5: oklch(0.8 0.05 290);
+    --sidebar: oklch(0.19 0.011 240);
+    --sidebar-foreground: oklch(0.95 0.005 240);
+    --sidebar-primary: oklch(0.76 0.09 190);
+    --sidebar-primary-foreground: oklch(0.2 0.03 200);
+    --sidebar-accent: oklch(0.27 0.02 200);
+    --sidebar-accent-foreground: oklch(0.95 0.005 240);
+    --sidebar-border: oklch(0.3 0.012 240);
+    --sidebar-ring: oklch(0.76 0.09 190);
+
+    --status-todo: oklch(0.8 0.015 240);
+    --status-todo-soft: oklch(0.27 0.01 240);
+    --status-submitted: oklch(0.8 0.1 255);
+    --status-submitted-soft: oklch(0.28 0.05 255);
+    --status-graded: oklch(0.8 0.1 150);
+    --status-graded-soft: oklch(0.28 0.045 150);
+    --status-returned: oklch(0.83 0.11 75);
+    --status-returned-soft: oklch(0.3 0.05 70);
+    --status-excused: oklch(0.8 0.05 290);
+    --status-excused-soft: oklch(0.28 0.03 290);
+    --status-late: oklch(0.8 0.12 50);
+    --status-late-soft: oklch(0.29 0.05 45);
+    --status-missing: oklch(0.78 0.13 25);
+    --status-missing-soft: oklch(0.29 0.06 25);
+
+    --private: oklch(0.8 0.05 290);
+    --private-soft: oklch(0.24 0.025 290);
 }
 
 @layer base {
@@ -137,7 +219,122 @@
         @apply border-border outline-ring/50;
     }
 
+    html {
+        /* Thai vowels and tone marks stack above and below the line. */
+        line-height: 1.6;
+    }
+
     body {
         @apply bg-background text-foreground;
     }
+
+    h1,
+    h2,
+    h3,
+    h4 {
+        line-height: 1.35;
+        text-wrap: balance;
+    }
+
+    p {
+        text-wrap: pretty;
+    }
+
+    /*
+     * Tailwind 4 resets buttons to cursor: default, and Radix menu items are
+     * plain elements with a role, so every clickable element is listed here.
+     */
+    a[href],
+    button,
+    summary,
+    select,
+    label[for],
+    [role='button'],
+    [role='link'],
+    [role='menuitem'],
+    [role='menuitemcheckbox'],
+    [role='menuitemradio'],
+    [role='option'],
+    [role='tab'],
+    [role='switch'],
+    [role='checkbox'],
+    [role='radio'],
+    [role='combobox'],
+    input[type='checkbox'],
+    input[type='radio'],
+    input[type='file'],
+    input[type='submit'],
+    input[type='button'],
+    input[type='reset'] {
+        cursor: pointer;
+    }
+
+    :disabled,
+    [aria-disabled='true'],
+    [data-disabled] {
+        cursor: not-allowed;
+    }
+
+    :focus-visible {
+        @apply outline-2 outline-offset-2 outline-ring;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+            animation-duration: 0.01ms !important;
+            animation-iteration-count: 1 !important;
+            transition-duration: 0.01ms !important;
+            scroll-behavior: auto !important;
+        }
+    }
+}
+
+@layer utilities {
+    /* Scores and counts line up in tables. */
+    .tabular {
+        font-variant-numeric: tabular-nums;
+    }
+}
+
+/*
+ * Theme switch: circular reveal from the click point (see use-appearance).
+ * The new snapshot is clipped by a growing circle; the old one stays still.
+ */
+::view-transition-old(root),
+::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
+}
+
+::view-transition-new(root) {
+    clip-path: circle(0 at var(--reveal-x, 50%) var(--reveal-y, 50%));
+    animation: theme-reveal 520ms var(--ease-out-quart) forwards;
+}
+
+@keyframes theme-reveal {
+    to {
+        clip-path: circle(
+            var(--reveal-r, 150vmax) at var(--reveal-x, 50%)
+                var(--reveal-y, 50%)
+        );
+    }
+}
+
+/*
+ * Toast countdown bar. It is a real element inside our custom toast, not a
+ * ::before/::after, because sonner already uses both pseudo-elements on
+ * [data-sonner-toast] (hover hitbox and swipe area). Sonner pauses the timer
+ * while the stack is expanded, so the bar pauses at the same moment.
+ */
+.toast-countdown {
+    transform-origin: left center;
+    animation: var(--animate-toast-countdown);
+    animation-duration: var(--toast-duration, 5000ms);
+}
+
+[data-sonner-toast][data-expanded='true'] .toast-countdown,
+.toast-countdown[data-paused='true'] {
+    animation-play-state: paused;
 }

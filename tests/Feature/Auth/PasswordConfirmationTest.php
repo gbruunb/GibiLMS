@@ -18,5 +18,6 @@ test('confirm password screen can be rendered', function () {
 test('password confirmation requires authentication', function () {
     $response = $this->get(route('password.confirm'));
 
-    $response->assertRedirect(route('login'));
+    // D3: guests get the 401 page instead of a redirect.
+    $response->assertUnauthorized();
 });

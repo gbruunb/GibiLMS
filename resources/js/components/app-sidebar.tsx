@@ -1,7 +1,13 @@
-import { Link } from '@inertiajs/react';
-import { BookOpen, FolderGit2, LayoutGrid } from 'lucide-react';
-import AppLogo from '@/components/app-logo';
-import { NavFooter } from '@/components/nav-footer';
+import { usePage } from '@inertiajs/react';
+import {
+    BookOpen,
+    Building,
+    ListChecks,
+    ScrollText,
+    Search,
+    Users,
+} from 'lucide-react';
+import { InstitutionSwitcher } from '@/components/institution-switcher';
 import { NavMain } from '@/components/nav-main';
 import { NavUser } from '@/components/nav-user';
 import {
@@ -9,55 +15,78 @@ import {
     SidebarContent,
     SidebarFooter,
     SidebarHeader,
-    SidebarMenu,
-    SidebarMenuButton,
-    SidebarMenuItem,
 } from '@/components/ui/sidebar';
-import { dashboard } from '@/routes';
+import { useT } from '@/lib/i18n';
 import type { NavItem } from '@/types';
 
-const mainNavItems: NavItem[] = [
-    {
-        title: 'Dashboard',
-        href: dashboard(),
-        icon: LayoutGrid,
-    },
-];
-
-const footerNavItems: NavItem[] = [
-    {
-        title: 'Repository',
-        href: 'https://github.com/laravel/react-starter-kit',
-        icon: FolderGit2,
-    },
-    {
-        title: 'Documentation',
-        href: 'https://laravel.com/docs/starter-kits#react',
-        icon: BookOpen,
-    },
-];
-
 export function AppSidebar() {
+    const t = useT();
+    const { auth, currentInstitution, memberships } = usePage().props;
+    const institution = currentInstitution ?? memberships[0] ?? null;
+    const isAdmin =
+        institution !== null &&
+        memberships.some((m) => m.id === institution.id && m.role === 'admin');
+
+    const main: NavItem[] = [
+        {
+            title: t('My work'),
+            href: '/my-work',
+            icon: ListChecks,
+            component: 'my-work',
+        },
+        { title: t('Search'), href: '/search', icon: Search },
+        ...(institution
+            ? [
+                  {
+                      title: t('Courses'),
+                      href: `/u/${institution.slug}/courses`,
+                      icon: BookOpen,
+                      component: 'courses/index',
+                  },
+              ]
+            : []),
+    ];
+
+    const admin: NavItem[] = [
+        ...(isAdmin && institution
+            ? [
+                  {
+                      title: t('Members'),
+                      href: `/u/${institution.slug}/admin/members`,
+                      icon: Users,
+                  },
+                  {
+                      title: t('Audit log'),
+                      href: `/u/${institution.slug}/admin/audit`,
+                      icon: ScrollText,
+                  },
+              ]
+            : []),
+        ...(auth.user?.is_platform_admin
+            ? [
+                  {
+                      title: t('All institutions'),
+                      href: '/platform/institutions',
+                      icon: Building,
+                  },
+              ]
+            : []),
+    ];
+
     return (
         <Sidebar collapsible="icon" variant="inset">
             <SidebarHeader>
-                <SidebarMenu>
-                    <SidebarMenuItem>
-                        <SidebarMenuButton size="lg" asChild>
-                            <Link href={dashboard()} prefetch>
-                                <AppLogo />
-                            </Link>
-                        </SidebarMenuButton>
-                    </SidebarMenuItem>
-                </SidebarMenu>
+                <InstitutionSwitcher />
             </SidebarHeader>
 
             <SidebarContent>
-                <NavMain items={mainNavItems} />
+                <NavMain items={main} label={t('Learning')} />
+                {admin.length > 0 && (
+                    <NavMain items={admin} label={t('Administration')} />
+                )}
             </SidebarContent>
 
             <SidebarFooter>
-                <NavFooter items={footerNavItems} className="mt-auto" />
                 <NavUser />
             </SidebarFooter>
         </Sidebar>

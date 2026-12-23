@@ -11,16 +11,25 @@ import { register } from '@/routes';
 import { store } from '@/routes/login';
 import { request } from '@/routes/password';
 import PasskeyVerify from '@/components/passkey-verify';
+import { LogIn } from 'lucide-react';
+import { useT } from '@/lib/i18n';
 
 type Props = {
     status?: string;
     canResetPassword: boolean;
+    canUseGoogle: boolean;
 };
 
-export default function Login({ status, canResetPassword }: Props) {
+export default function Login({
+    status,
+    canResetPassword,
+    canUseGoogle,
+}: Props) {
+    const t = useT();
+
     return (
         <>
-            <Head title="Log in" />
+            <Head title={t('Log in')} />
 
             <PasskeyVerify />
 
@@ -88,19 +97,29 @@ export default function Login({ status, canResetPassword }: Props) {
                                 data-test="login-button"
                             >
                                 {processing && <Spinner />}
-                                Log in
+                                {t('Log in')}
                             </Button>
                         </div>
 
                         <div className="text-center text-sm text-muted-foreground">
-                            Don't have an account?{' '}
+                            {t("Don't have an account?")}{' '}
                             <TextLink href={register()} tabIndex={5}>
-                                Sign up
+                                {t('Sign up')}
                             </TextLink>
                         </div>
                     </>
                 )}
             </Form>
+
+            {canUseGoogle && (
+                // AUTH-1: Google or email and password, with the same rights.
+                <Button variant="outline" className="w-full" asChild>
+                    <a href="/auth/google/redirect">
+                        <LogIn aria-hidden="true" />
+                        {t('Continue with Google')}
+                    </a>
+                </Button>
+            )}
 
             {status && (
                 <div className="mb-4 text-center text-sm font-medium text-green-600">

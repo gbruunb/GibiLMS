@@ -12,6 +12,10 @@ function Toaster({ ...props }: ToasterProps) {
             theme={appearance}
             className="toaster group"
             position="bottom-right"
+            visibleToasts={4}
+            gap={10}
+            offset={16}
+            mobileOffset={12}
             style={
                 {
                     '--normal-bg': 'var(--popover)',

@@ -1,0 +1,16 @@
+{
+    "name": "GibiLMS",
+    "short_name": "GibiLMS",
+    "start_url": "/my-work",
+    "display": "standalone",
+    "background_color": "#fbfcfd",
+    "theme_color": "#00676a",
+    "lang": "th",
+    "icons": [
+        {
+            "src": "/apple-touch-icon.png",
+            "sizes": "180x180",
+            "type": "image/png"
+        }
+    ]
+}
