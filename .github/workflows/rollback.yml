@@ -24,16 +24,32 @@ permissions:
   contents: read
 
 jobs:
-  rollback:
+  # Staging is the stack on the Mac with the self-hosted runner.
+  rollback-staging:
+    if: inputs.environment == 'staging'
+    runs-on: [self-hosted, staging]
+    environment:
+      name: staging
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Deploy the old image and wait for /up
+        env:
+          IMAGE_TAG: ${{ inputs.sha }}
+        run: scripts/staging-deploy.sh
+
+  # Production is on Dokploy.
+  rollback-production:
+    if: inputs.environment == 'production'
     runs-on: ubuntu-latest
     environment:
-      name: ${{ inputs.environment }}
+      name: production
       url: ${{ vars.APP_URL }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
       - name: Deploy the old image and wait for /up
         env:
           DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
@@ -43,12 +59,16 @@ jobs:
           IMAGE_TAG: ${{ inputs.sha }}
         run: scripts/dokploy-deploy.sh
 
+  report:
+    needs: [rollback-staging, rollback-production]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
       - name: Report
-        if: always()
         env:
           WEBHOOK: ${{ secrets.DEPLOY_WEBHOOK_URL }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          RESULT: ${{ job.status }}
+          RESULT: ${{ contains(needs.*.result, 'failure') && 'failure' || 'success' }}
           # Inputs through env, never pasted into the script (script injection).
           TARGET: ${{ inputs.environment }}
           SHA: ${{ inputs.sha }}

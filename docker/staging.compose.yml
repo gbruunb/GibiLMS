@@ -1,0 +1,39 @@
+# Staging on a Mac, layered on docker-compose.prod.yml (docs/deployment.md, section 9):
+#
+#   IMAGE_TAG=<sha> STAGING_ENV_FILE=~/gibilms-staging/.env \
+#     docker compose -p gibilms-staging -f docker-compose.prod.yml -f docker/staging.compose.yml up -d
+#
+# The production file is written for Dokploy (its network, an .env beside the
+# file); here the app gets its own network, the staging env file (never the
+# developer's .env), a port on this machine for the Cloudflare tunnel, and a
+# volume for uploaded files. Postgres is the local one, reached on the host.
+
+x-staging: &staging
+    platform: linux/amd64
+    env_file: !override
+        - ${STAGING_ENV_FILE:?set STAGING_ENV_FILE}
+    networks: !override
+        - default
+    extra_hosts:
+        - host.docker.internal:host-gateway
+    volumes:
+        - storage:/app/storage/app
+
+services:
+    web:
+        <<: *staging
+        ports:
+            - 127.0.0.1:8090:8080
+    worker:
+        <<: *staging
+    scheduler:
+        <<: *staging
+
+networks:
+    dokploy-network: !reset null
+    default:
+        name: gibilms-staging
+
+volumes:
+    storage:
+        name: gibilms-staging-storage

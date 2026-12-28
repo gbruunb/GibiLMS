@@ -23,63 +23,37 @@ permissions:
   contents: read
 
 jobs:
+  # Staging runs on a Mac (self-hosted runner "staging"), served through a
+  # Cloudflare quick tunnel (docs/deployment.md, section 9).
   deploy-staging:
     if: >-
       github.event_name == 'workflow_run' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, staging]
     environment:
       name: staging
-      url: ${{ vars.APP_URL }}
     steps:
-      # Until the staging environment has its Dokploy secrets, say so and
-      # stop here instead of failing every push to main.
-      - name: Check Dokploy is set up
-        id: ready
-        env:
-          DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
-          DOKPLOY_TOKEN: ${{ secrets.DOKPLOY_TOKEN }}
-          DOKPLOY_COMPOSE_ID: ${{ secrets.DOKPLOY_COMPOSE_ID }}
-          APP_URL: ${{ vars.APP_URL }}
-        run: |
-          if [ -n "$DOKPLOY_URL" ] && [ -n "$DOKPLOY_TOKEN" ] && [ -n "$DOKPLOY_COMPOSE_ID" ] && [ -n "$APP_URL" ]; then
-            echo "ok=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "### Staging is not set up in Dokploy yet: deploy skipped (docs/deployment.md, section 8)" >> "$GITHUB_STEP_SUMMARY"
-          fi
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.ready.outputs.ok == 'true'
         with:
           persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha }}
 
-      - name: Deploy to Dokploy and wait for /up
-        if: steps.ready.outputs.ok == 'true'
+      - name: Deploy and wait for /up through the tunnel
+        id: deploy
         env:
-          DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
-          DOKPLOY_TOKEN: ${{ secrets.DOKPLOY_TOKEN }}
-          DOKPLOY_COMPOSE_ID: ${{ secrets.DOKPLOY_COMPOSE_ID }}
-          APP_URL: ${{ vars.APP_URL }}
           IMAGE_TAG: ${{ github.event.workflow_run.head_sha }}
-        run: scripts/dokploy-deploy.sh
+        run: |
+          scripts/staging-deploy.sh
+          echo "url=$(cat "$HOME/gibilms-staging/url")" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: steps.ready.outputs.ok == 'true'
-        with:
-          node-version: '22'
-          cache: npm
-      - if: steps.ready.outputs.ok == 'true'
-        run: npm ci --no-audit --no-fund
-      - if: steps.ready.outputs.ok == 'true'
-        run: npx playwright install --with-deps chromium
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install chromium
 
       # Sign in, open an assignment, upload and remove a small file.
       - name: Smoke test staging
-        if: steps.ready.outputs.ok == 'true'
         env:
-          SMOKE_URL: ${{ vars.APP_URL }}
+          SMOKE_URL: ${{ steps.deploy.outputs.url }}
           SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
           SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
           SMOKE_ASSIGNMENT_PATH: ${{ vars.SMOKE_ASSIGNMENT_PATH }}

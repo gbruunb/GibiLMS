@@ -1,0 +1,4 @@
+# Labels of our self-hosted runners (docs/deployment.md, section 9).
+self-hosted-runner:
+  labels:
+    - staging
