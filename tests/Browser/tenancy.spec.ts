@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { LoginPage } from './pages/login-page';
 import { critical, expect, test } from './support/fixtures';
+import { authFile } from './support/roles';
 import { seed } from './support/seed';
 
 /*
@@ -138,7 +139,7 @@ test.describe('student2@ (Sec 2)', () => {
     test(
         'UAT-TEN-06 the Sec 1 copy of an assignment is 404; Sec 2 is due two days later',
         critical,
-        async ({ page, assignmentPage }) => {
+        async ({ page, assignmentPage, browser }) => {
             const response = await page.goto(
                 `/u/test-u/assignments/${seed.exercise2}`,
             );
@@ -146,7 +147,26 @@ test.describe('student2@ (Sec 2)', () => {
 
             await assignmentPage.goto(seed.exercise2 + 1);
             await expect(assignmentPage.heading).toContainText('แบบฝึกหัดที่ 2');
-            await expect(page.locator('time').first()).toContainText('1 ม.ค.');
+            const sec2 = await page
+                .locator('time')
+                .first()
+                .getAttribute('datetime');
+
+            // Sec 1's due date, seen by a Sec 1 student. The seed sets dates
+            // from the day it runs, so compare the two, not a fixed date.
+            const other = await browser.newContext({
+                storageState: authFile('student'),
+            });
+            const sec1Page = await other.newPage();
+            await sec1Page.goto(`/u/test-u/assignments/${seed.exercise2}`);
+            const sec1 = await sec1Page
+                .locator('time')
+                .first()
+                .getAttribute('datetime');
+            await other.close();
+
+            const days = (Date.parse(sec2!) - Date.parse(sec1!)) / 86_400_000;
+            expect(days).toBe(2);
         },
     );
 });
