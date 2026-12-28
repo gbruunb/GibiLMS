@@ -88,7 +88,8 @@ final class SectionController extends Controller
             'modules' => $section->course->modules()->get()->map(fn (CourseModule $m) => ['id' => $m->id, 'title' => $m->title])->values(),
             'materials' => Material::query()->withCount('attachments')
                 ->where('course_id', $section->course_id)
-                ->when(! $staff, fn ($q) => $q->whereNotNull('published_at'))
+                // Staff see every material of the course; students the published ones for this section.
+                ->when(! $staff, fn ($q) => $q->visibleToSections([$section->id]))
                 ->orderBy('position')->orderBy('id')->get()
                 ->map(fn (Material $m) => [
                     'id' => $m->id,

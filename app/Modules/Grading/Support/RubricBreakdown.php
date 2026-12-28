@@ -31,7 +31,20 @@ final class RubricBreakdown
             ->get();
         $scores = RubricScore::query()->where('version_id', $version->id)->get()->keyBy('criterion_id');
 
-        if ($criteria->isEmpty() || $scores->isEmpty()) {
+        return self::build(array_values($criteria->all()), $scores->all(), $points);
+    }
+
+    /**
+     * The breakdown from criteria and scores already loaded, so it can be
+     * checked without a database.
+     *
+     * @param  list<RubricCriterion>  $criteria  In rubric order.
+     * @param  array<int, RubricScore>  $scores  Keyed by criterion id.
+     * @return list<array{title: string, description: string|null, max: string, points: string, level: string|null, comment: string|null}>|null
+     */
+    public static function build(array $criteria, array $scores, string $points): ?array
+    {
+        if ($criteria === [] || $scores === []) {
             return null;
         }
 
@@ -39,7 +52,7 @@ final class RubricBreakdown
         $sum = 0.0;
 
         foreach ($criteria as $criterion) {
-            $score = $scores->get($criterion->id);
+            $score = $scores[$criterion->id] ?? null;
             $sum += (float) ($score->points ?? 0);
             $level = $score === null ? null : collect($criterion->levels)->first(fn (array $l) => (float) $l['points'] === (float) $score->points);
 

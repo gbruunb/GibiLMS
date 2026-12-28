@@ -71,3 +71,47 @@ test('letter grades follow the instructor scale (GRD-6)', function () {
         ->and($calc->letter('12.00', $scale))->toBe('F')
         ->and($calc->letter(null, $scale))->toBeNull();
 });
+
+test('missing work counted as zero is the first to be dropped', function () {
+    $categories = [['id' => 1, 'weight' => '100', 'drop_lowest' => 1]];
+    $items = [item(1, '10', '6'), item(1, '10', '8'), item(1, '10', null, missing: true)];
+
+    // Counted as 0 it is the lowest and drops out: (6 + 8) / 20 = 70%.
+    expect((new GradebookCalculator)->total($categories, $items, true)['percent'])->toBe('70.00')
+        // Left out instead, the lowest real score (6) drops: 8 / 10 = 80%.
+        ->and((new GradebookCalculator)->total($categories, $items, false)['percent'])->toBe('80.00');
+});
+
+test('excused work does not use up a dropped score', function () {
+    $categories = [['id' => 1, 'weight' => '100', 'drop_lowest' => 1]];
+    $items = [item(1, '10', '4'), item(1, '10', '10'), item(1, '10', null, excused: true)];
+
+    expect((new GradebookCalculator)->total($categories, $items, true)['percent'])->toBe('100.00');
+});
+
+test('work worth no points, or with no maximum, is left out', function () {
+    $items = [item(null, '10', '9'), item(null, '0', '0'), item(null, null, '5')];
+
+    expect((new GradebookCalculator)->total([], $items, true)['percent'])->toBe('90.00');
+});
+
+test('category percents are returned alongside the total', function () {
+    $categories = [['id' => 1, 'weight' => '50', 'drop_lowest' => 0], ['id' => 2, 'weight' => '50', 'drop_lowest' => 0]];
+    $result = (new GradebookCalculator)->total($categories, [item(1, '10', '10')], false);
+
+    expect($result['categories'])->toBe([1 => '100.00', 2 => null])
+        ->and($result['percent'])->toBe('100.00');
+});
+
+test('a percent below every step of the scale gets no letter', function () {
+    expect((new GradebookCalculator)->letter('40.00', [['letter' => 'A', 'min_percent' => '80']]))->toBeNull()
+        ->and((new GradebookCalculator)->letter('90.00', []))->toBeNull();
+});
+
+test('only numbers count as numbers', function () {
+    expect(GradebookCalculator::numeric('7.50'))->toBe('7.50')
+        ->and(GradebookCalculator::numeric(3))->toBe('3')
+        ->and(GradebookCalculator::numeric(null))->toBeNull()
+        ->and(GradebookCalculator::numeric('abc'))->toBeNull()
+        ->and(GradebookCalculator::numeric(2.5))->toBeNull();
+});

@@ -165,6 +165,10 @@ return [
     ],
 
     'attributes' => [
+        'section_ids' => 'section',
+        'section_ids.*' => 'section',
+        'sizes' => 'ขนาดไฟล์',
+        'sizes.*' => 'ขนาดไฟล์',
         'publish' => 'การเผยแพร่',
         'direction' => 'ทิศทาง',
         'address' => 'ที่อยู่',

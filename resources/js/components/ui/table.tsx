@@ -3,9 +3,12 @@ import { cn } from "@/lib/utils"
 
 function Table({ className, ...props }: React.ComponentProps<"table">) {
   return (
+    // Focusable so a table wider than the screen scrolls by keyboard too
+    // (WCAG 2.1.1, axe scrollable-region-focusable).
     <div
       data-slot="table-container"
-      className="relative w-full overflow-x-auto"
+      tabIndex={0}
+      className="relative w-full overflow-x-auto outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40"
     >
       <table
         data-slot="table"

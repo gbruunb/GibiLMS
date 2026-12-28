@@ -1,6 +1,15 @@
 import { Head, router, useForm, useRemember } from '@inertiajs/react';
-import { Check, Copy, FileUp, RefreshCw, Send, UserMinus } from 'lucide-react';
+import {
+    Check,
+    Copy,
+    FileUp,
+    Paperclip,
+    RefreshCw,
+    Send,
+    UserMinus,
+} from 'lucide-react';
 import { useRef } from 'react';
+import { FileName } from '@/components/lms/file-name';
 import { PageBody, PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -574,15 +583,39 @@ function ImportForm({
                 )}
             </p>
             <Field label={t('CSV file')} htmlFor="csv" error={form.errors.file}>
-                <Input
+                {/* The browser's own file box speaks English ("Choose File"): ours speaks Thai. */}
+                <input
                     ref={input}
                     id="csv"
                     type="file"
                     accept=".csv,text/csv"
+                    className="sr-only"
                     onChange={(e) =>
                         form.setData('file', e.target.files?.[0] ?? null)
                     }
                 />
+                <div className="flex min-w-0 items-center gap-3">
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="shrink-0"
+                        onClick={() => input.current?.click()}
+                    >
+                        <Paperclip aria-hidden="true" />
+                        {t('Choose a CSV file')}
+                    </Button>
+                    {form.data.file ? (
+                        <FileName
+                            name={form.data.file.name}
+                            className="text-sm"
+                        />
+                    ) : (
+                        <span className="text-sm text-muted-foreground">
+                            {t('No file chosen')}
+                        </span>
+                    )}
+                </div>
             </Field>
             <Button
                 type="submit"

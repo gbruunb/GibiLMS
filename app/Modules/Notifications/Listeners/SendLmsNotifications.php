@@ -4,6 +4,7 @@ namespace App\Modules\Notifications\Listeners;
 
 use App\Models\User;
 use App\Modules\Assignments\Events\AssignmentPublished;
+use App\Modules\Assignments\Events\MaterialPublished;
 use App\Modules\Assignments\Models\AssignmentSection;
 use App\Modules\Courses\Events\AnnouncementPosted;
 use App\Modules\Courses\Models\Enrollment;
@@ -11,7 +12,7 @@ use App\Modules\Grading\Events\GradesReleased;
 use App\Modules\Notifications\Notifications\LmsNotification;
 use App\Modules\Submissions\Enums\Transition;
 use App\Modules\Submissions\Events\SubmissionStateChanged;
-use Carbon\CarbonImmutable;
+use App\Support\ThaiTime;
 use Illuminate\Support\Facades\Notification;
 
 /**
@@ -66,6 +67,24 @@ final class SendLmsNotifications
         ));
     }
 
+    /** Each section it is meant for hears about it, in-app (no email template). */
+    public function materialPublished(MaterialPublished $event): void
+    {
+        $material = $event->material;
+        $course = $material->course()->with('institution')->firstOrFail();
+
+        foreach ($material->targetSectionIds() as $sectionId) {
+            $this->notify(array_values(array_filter($this->students($sectionId), fn (User $u) => $u->id !== $material->author_id)), new LmsNotification(
+                kind: 'material_new',
+                title: $material->title,
+                course: $course->code.' '.$course->title,
+                institution: $course->institution->name,
+                url: route('materials.show', ['institution' => $course->institution->slug, 'material' => $material->id]),
+                sectionId: $sectionId,
+            ));
+        }
+    }
+
     public function make(AssignmentSection $as, string $kind, ?string $dueAt = null): LmsNotification
     {
         $section = $as->section()->with('course', 'institution')->firstOrFail();
@@ -79,7 +98,7 @@ final class SendLmsNotifications
             url: route('assignments.show', ['institution' => $section->institution->slug, 'assignmentSection' => $as->id]),
             sectionId: $section->id,
             dueAt: $due,
-            emailVariables: $due ? ['due_at' => CarbonImmutable::parse($due)->setTimezone('Asia/Bangkok')->format('j/n/Y H:i')] : [],
+            emailVariables: $due ? ['due_at' => ThaiTime::forEmail($due)] : [],
         );
     }
 

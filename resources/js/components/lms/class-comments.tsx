@@ -1,4 +1,4 @@
-import { Deferred, useForm } from '@inertiajs/react';
+import { Deferred, router, useForm } from '@inertiajs/react';
 import InputError from '@/components/input-error';
 import { Comment } from '@/components/lms/comment';
 import type { CommentData } from '@/components/lms/comment';
@@ -76,7 +76,18 @@ export function ClassComments({
                 >
                     <>
                         {[...(publicComments ?? [])].reverse().map((c) => (
-                            <Comment key={c.id} comment={c} />
+                            <Comment
+                                key={c.id}
+                                comment={c}
+                                onDelete={() =>
+                                    router.delete(
+                                        path(`class-comments/${c.id}`),
+                                        {
+                                            preserveScroll: true,
+                                        },
+                                    )
+                                }
+                            />
                         ))}
                     </>
                 </Deferred>

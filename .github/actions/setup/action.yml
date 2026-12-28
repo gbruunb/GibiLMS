@@ -1,0 +1,55 @@
+name: Set up the app
+description: PHP, Node and dependencies from cache, and an .env with a key. Shared by every job of tests.yml.
+
+inputs:
+  coverage:
+    description: Load Xdebug for coverage (off unless XDEBUG_MODE=coverage is set).
+    default: 'false'
+  build:
+    description: Build the front end (the browser tests serve it).
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Setup PHP
+      uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
+      with:
+        php-version: '8.5'
+        tools: composer:v2
+        coverage: ${{ inputs.coverage == 'true' && 'xdebug' || 'none' }}
+        ini-values: xdebug.mode=off
+
+    - name: Setup Node
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: '22'
+        cache: npm
+
+    # vendor/ keyed by the lockfile: a hit skips the download and the install.
+    - name: Cache Composer packages
+      id: composer-cache
+      uses: actions/cache@v4
+      with:
+        path: vendor
+        key: composer-${{ runner.os }}-php8.5-${{ hashFiles('composer.lock') }}
+
+    - name: Install Composer packages
+      if: steps.composer-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: composer install --no-interaction --no-progress --prefer-dist
+
+    - name: Install npm packages
+      shell: bash
+      run: npm ci --no-audit --no-fund
+
+    - name: Prepare .env
+      shell: bash
+      run: |
+        cp .env.example .env
+        php artisan key:generate --ansi
+
+    - name: Build front end
+      if: inputs.build == 'true'
+      shell: bash
+      run: npm run build

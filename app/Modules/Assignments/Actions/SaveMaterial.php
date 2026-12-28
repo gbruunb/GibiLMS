@@ -3,6 +3,7 @@
 namespace App\Modules\Assignments\Actions;
 
 use App\Models\User;
+use App\Modules\Assignments\Events\MaterialPublished;
 use App\Modules\Assignments\Models\Material;
 use App\Modules\Courses\Actions\AttachPostFiles;
 use App\Modules\Courses\Models\Course;
@@ -18,7 +19,7 @@ final class SaveMaterial
     public function __construct(private AttachPostFiles $postFiles) {}
 
     /**
-     * @param  array{title: string, body?: string|null, module_id?: int|null, publish: bool, file_ids?: list<int>, links?: list<array{url: string, title?: string|null}>}  $data
+     * @param  array{title: string, body?: string|null, module_id?: int|null, publish: bool, section_ids?: list<int>|null, file_ids?: list<int>, links?: list<array{url: string, title?: string|null}>}  $data
      */
     public function handle(Course $course, array $data, User $user, ?Material $material = null): Material
     {
@@ -27,12 +28,15 @@ final class SaveMaterial
             $movesUnit = $material === null || $material->module_id !== $moduleId;
 
             $material ??= new Material(['course_id' => $course->id, 'author_id' => $user->id]);
+            $wasPublished = $material->isPublished();
             $material->fill([
                 'title' => trim($data['title']),
                 'body' => isset($data['body']) && trim($data['body']) !== '' ? $data['body'] : null,
                 'module_id' => $moduleId,
                 // Keep the first publish time; a draft has none.
                 'published_at' => $data['publish'] ? ($material->published_at ?? now()) : null,
+                // Null: every section of the course.
+                'section_ids' => empty($data['section_ids']) ? null : array_values(array_unique(array_map('intval', $data['section_ids']))),
             ]);
 
             if ($movesUnit) {
@@ -46,6 +50,11 @@ final class SaveMaterial
             $this->syncAttachments($material, $user, $data['file_ids'] ?? [], $data['links'] ?? []);
             // Images and files placed inside the text.
             $this->postFiles->handle($material, $user, (string) $material->body);
+
+            // Students hear about it when it becomes visible, not on every edit.
+            if (! $wasPublished && $material->isPublished()) {
+                MaterialPublished::dispatch($material);
+            }
 
             return $material;
         });

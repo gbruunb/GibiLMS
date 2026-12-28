@@ -13,6 +13,8 @@ import { SubmissionStatus } from '@/components/lms/submission-status';
 import type { SubmissionState } from '@/components/lms/submission-status';
 import { PageBody, PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import type { CommentData } from '@/components/lms/comment';
+import { PrivateComments } from '@/components/lms/private-comments';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { formatDateTime } from '@/lib/datetime';
@@ -45,9 +47,11 @@ type Props = {
         submittedAt: string | null;
     }[];
     openAttemptId: number | null;
+    privateComments: CommentData[];
 };
 
 export default function QuizOverview({
+    privateComments,
     quiz,
     publication,
     settings,
@@ -221,6 +225,13 @@ export default function QuizOverview({
                         </ul>
                     </section>
                 )}
+
+                <div className="max-w-3xl">
+                    <PrivateComments
+                        publicationId={publication.id}
+                        privateComments={privateComments}
+                    />
+                </div>
             </PageBody>
         </>
     );

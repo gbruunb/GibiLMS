@@ -1,6 +1,7 @@
 import {
     Award,
     Bell,
+    BookOpen,
     CalendarClock,
     FilePlus2,
     MailPlus,
@@ -33,6 +34,7 @@ const ICONS: Record<string, LucideIcon> = {
     grades_released: Award,
     announcement: Megaphone,
     invitation: MailPlus,
+    material_new: BookOpen,
 };
 
 /**
@@ -57,6 +59,7 @@ export function NotificationRow({
         submitted: t('Submitted'),
         excused: t('Excused'),
         invitation: t('Invitation'),
+        material_new: t('New material'),
     };
 
     return (

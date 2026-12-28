@@ -1,6 +1,11 @@
 import { Head } from '@inertiajs/react';
+import { ChevronDown } from 'lucide-react';
+import { Fragment, useState } from 'react';
+import { RubricResult } from '@/components/lms/rubric-result';
+import type { RubricRow } from '@/components/lms/rubric-result';
 import { PageBody, PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { SubmissionStatus } from '@/components/lms/submission-status';
 import type { SubmissionState } from '@/components/lms/submission-status';
 import {
@@ -14,8 +19,10 @@ import {
 import { formatPoints } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { useInstitutionPath } from '@/lib/institution';
+import { cn } from '@/lib/utils';
 
 type Props = {
+    rubrics: Record<number, RubricRow[]>;
     section: {
         id: number;
         name: string;
@@ -56,9 +63,11 @@ export default function MyGrades({
     row,
     categories,
     countMissingAsZero,
+    rubrics,
 }: Props) {
     const t = useT();
     const path = useInstitutionPath();
+    const [open, setOpen] = useState<number | null>(null);
 
     return (
         <>
@@ -162,23 +171,71 @@ export default function MyGrades({
                         <TableBody>
                             {assignments.map((a) => {
                                 const cell = row?.items[a.id];
+                                const rubric = rubrics[a.id];
 
                                 return cell ? (
-                                    <TableRow key={a.id}>
-                                        <TableCell className="font-medium">
-                                            {a.title}
-                                        </TableCell>
-                                        <TableCell>
-                                            <SubmissionStatus
-                                                state={cell.state}
-                                            />
-                                        </TableCell>
-                                        <TableCell className="tabular text-right">
-                                            {cell.released !== null
-                                                ? `${formatPoints(cell.released)} / ${formatPoints(a.maxPoints)}`
-                                                : '-'}
-                                        </TableCell>
-                                    </TableRow>
+                                    <Fragment key={a.id}>
+                                        <TableRow>
+                                            <TableCell className="font-medium">
+                                                <span className="block">
+                                                    {a.title}
+                                                </span>
+                                                {rubric && (
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        className="-ml-2 h-7 px-2 text-xs font-normal text-muted-foreground"
+                                                        aria-expanded={
+                                                            open === a.id
+                                                        }
+                                                        onClick={() =>
+                                                            setOpen(
+                                                                open === a.id
+                                                                    ? null
+                                                                    : a.id,
+                                                            )
+                                                        }
+                                                    >
+                                                        {t('Score by rubric')}
+                                                        <ChevronDown
+                                                            aria-hidden="true"
+                                                            className={cn(
+                                                                'size-3.5 transition-transform',
+                                                                open === a.id &&
+                                                                    'rotate-180',
+                                                            )}
+                                                        />
+                                                    </Button>
+                                                )}
+                                            </TableCell>
+                                            <TableCell>
+                                                <SubmissionStatus
+                                                    state={cell.state}
+                                                />
+                                            </TableCell>
+                                            <TableCell className="tabular text-right">
+                                                {cell.released !== null
+                                                    ? `${formatPoints(cell.released)} / ${formatPoints(a.maxPoints)}`
+                                                    : '-'}
+                                            </TableCell>
+                                        </TableRow>
+                                        {rubric && open === a.id && (
+                                            <TableRow className="hover:bg-transparent">
+                                                <TableCell
+                                                    colSpan={3}
+                                                    className="bg-surface whitespace-normal"
+                                                >
+                                                    {/* On a phone the table scrolls sideways; the breakdown stays in view. */}
+                                                    <div className="sticky left-3 w-[calc(100vw-4.5rem)] sm:static sm:w-auto">
+                                                        <RubricResult
+                                                            rows={rubric}
+                                                            id={`rubric-${a.id}`}
+                                                        />
+                                                    </div>
+                                                </TableCell>
+                                            </TableRow>
+                                        )}
+                                    </Fragment>
                                 ) : null;
                             })}
                         </TableBody>

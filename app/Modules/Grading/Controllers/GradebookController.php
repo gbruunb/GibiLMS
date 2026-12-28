@@ -8,6 +8,7 @@ use App\Modules\Courses\Models\Course;
 use App\Modules\Courses\Models\Section;
 use App\Modules\Courses\Support\SectionRoles;
 use App\Modules\Grading\Actions\SaveRubric;
+use App\Modules\Grading\Models\Grade;
 use App\Modules\Grading\Models\GradeCategory;
 use App\Modules\Grading\Models\GradeScale;
 use App\Modules\Grading\Queries\GradebookQuery;
@@ -166,6 +167,15 @@ final class GradebookController extends Controller
             'categories' => $data['categories'],
             'scale' => $data['scale'],
             'countMissingAsZero' => $course->countsMissingAsZero(),
+            // The rubric breakdown as released, per assignment (snapshot, not drafts).
+            'rubrics' => Grade::query()
+                ->whereNotNull('released_at')
+                ->whereNotNull('released_rubric')
+                ->whereHas('submission', fn ($q) => $q->where('user_id', $request->user()->id)
+                    ->whereHas('assignmentSection', fn ($q) => $q->where('section_id', $section->id)))
+                ->with('submission.assignmentSection')
+                ->get()
+                ->mapWithKeys(fn (Grade $g) => [$g->submission->assignmentSection->assignment_id => $g->released_rubric]),
         ]);
     }
 }

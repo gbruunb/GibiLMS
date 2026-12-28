@@ -4,6 +4,7 @@ namespace App\Modules\Quizzes\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Assignments\Models\AssignmentSection;
+use App\Modules\Courses\Models\Comment;
 use App\Modules\Quizzes\Actions\SaveAnswer;
 use App\Modules\Quizzes\Actions\StartAttempt;
 use App\Modules\Quizzes\Actions\SubmitAttempt;
@@ -58,6 +59,14 @@ final class QuizTakeController extends Controller
             ],
             'state' => $submission?->state->value ?? 'not_submitted',
             'grade' => $submission?->grade?->released_at ? $submission->grade->released_points : null,
+            // The student can talk privately with the staff before, during or after a quiz.
+            'privateComments' => $submission ? $submission->comments()->with('author')->get()->map(fn (Comment $c) => [
+                'id' => $c->id,
+                'author' => $c->author->name ?? __('Deleted user'),
+                'body' => $c->body,
+                'at' => $c->created_at->toIso8601String(),
+                'visibility' => 'private',
+            ])->values() : [],
             'attempts' => $attempts->filter()->map(fn (QuizAttempt $a) => [
                 'id' => $a->id,
                 'number' => $a->number,

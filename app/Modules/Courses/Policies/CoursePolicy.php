@@ -43,8 +43,20 @@ final class CoursePolicy
         return $this->roles->isEnrolledInCourse($user, $course) ? Response::deny() : Response::denyAsNotFound();
     }
 
+    /** Archive, bring back or delete the whole course: its owner or an institution admin. */
+    public function archive(User $user, Course $course): Response
+    {
+        if ($course->owner_id === $user->id || $this->roles->isInstitutionAdmin($user)) {
+            return Response::allow();
+        }
+
+        // Members are told no; people outside the course do not learn it exists (D3).
+        return $this->roles->isEnrolledInCourse($user, $course) ? Response::deny() : Response::denyAsNotFound();
+    }
+
+    /** Anyone who manages the course (owner, its instructors, institution admin). */
     public function createSection(User $user, Course $course): bool
     {
-        return $course->owner_id === $user->id || $this->roles->isInstitutionAdmin($user);
+        return $this->roles->managesCourse($user, $course);
     }
 }

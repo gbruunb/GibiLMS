@@ -7,6 +7,7 @@ use App\Modules\Integrations\Actions\CompleteUpload;
 use App\Modules\Integrations\Actions\StartUpload;
 use App\Modules\Integrations\Contracts\FileStorage;
 use App\Modules\Integrations\Data\UploadPart;
+use App\Modules\Integrations\Exceptions\StorageUnavailable;
 use App\Modules\Integrations\Models\File;
 use App\Modules\Integrations\Services\R2Usage;
 use Illuminate\Http\JsonResponse;
@@ -21,6 +22,26 @@ final class UploadController extends Controller
 {
     /** Office, PDF, images, archives, text and media. */
     public const ALLOWED_EXTENSIONS = 'pdf,doc,docx,xls,xlsx,ppt,pptx,odt,ods,odp,txt,csv,md,rtf,png,jpg,jpeg,gif,webp,heic,zip,rar,7z,mp3,m4a,mp4,mov,py,java,c,cpp,js,ts,html,css,ipynb,sql';
+
+    /**
+     * Several files chosen at once: is there room for all of them? Checked
+     * before any starts, so a batch never stops halfway.
+     */
+    public function check(Request $request, R2Usage $usage): JsonResponse
+    {
+        $data = $request->validate([
+            'sizes' => ['required', 'array', 'max:50'],
+            'sizes.*' => ['integer', 'min:1', 'max:'.File::MAX_BYTES],
+        ]);
+        $sizes = array_map('intval', $data['sizes']);
+        $parts = array_sum(array_map(fn (int $size) => max(1, (int) ceil($size / FileStorage::PART_SIZE)), $sizes));
+
+        if (config('services.file_storage') === 'r2' && $usage->uploadBlocked(array_sum($sizes), $parts + 2 * count($sizes)) !== null) {
+            throw StorageUnavailable::full();
+        }
+
+        return response()->json(['ok' => true]);
+    }
 
     public function store(Request $request, StartUpload $start): JsonResponse
     {

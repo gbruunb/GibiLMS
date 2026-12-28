@@ -1,6 +1,9 @@
 <?php
 
+use App\Models\User;
+use App\Modules\Courses\Enums\EnrollmentRole;
 use App\Modules\Courses\Enums\TaPermission;
+use App\Modules\Courses\Models\Comment;
 use App\Modules\Courses\Models\Enrollment;
 use App\Modules\Grading\Actions\SaveRubric;
 use App\Modules\Grading\Models\Grade;
@@ -200,4 +203,38 @@ test('a total typed by hand over the rubric releases without a breakdown', funct
 
     $this->actingAs($class->student)->get($class->url("assignments/{$class->assignmentSection->id}"))
         ->assertInertia(fn ($p) => $p->where('submission.grade.points', '15.00')->where('submission.grade.rubric', null));
+});
+
+test('my grades shows the released rubric breakdown per assignment', function () {
+    $class = Classroom::make();
+    submitted($class);
+    $rubric = $class->run(fn () => app(SaveRubric::class)->handle($class->assignment, [['title' => 'Content', 'points' => 20]]));
+    $content = $class->run(fn () => $rubric->criteria()->firstOrFail());
+    $this->actingAs($class->instructor)->put($class->url("submissions/{$class->submission->id}/rubric"), ['scores' => [$content->id => ['points' => 18, 'comment' => 'Good']]]);
+    $this->post($class->url("publications/{$class->assignmentSection->id}/release"), ['submission_ids' => [$class->submission->id]]);
+
+    $this->actingAs($class->student)->get($class->url("sections/{$class->section->id}/my-grades"))
+        ->assertInertia(fn ($p) => $p->where("rubrics.{$class->assignment->id}.0.points", '18.00'));
+});
+
+test('a class comment can be deleted by its author or the section staff, not by classmates', function () {
+    $class = Classroom::make();
+    $classmate = User::factory()->create();
+    Classroom::member($class->institution, $classmate);
+    $class->run(fn () => Classroom::enroll($class->section, $classmate, EnrollmentRole::Student));
+    $url = $class->url("assignments/{$class->assignmentSection->id}/comments");
+    $this->actingAs($class->student)->post($url, ['body' => 'one']);
+    $this->post($url, ['body' => 'two']);
+    [$one, $two] = $class->run(fn () => Comment::query()->orderBy('id')->pluck('id')->all());
+
+    $this->actingAs($class->student)->get($class->url("assignments/{$class->assignmentSection->id}"))
+        ->assertInertia(fn ($p) => $p->loadDeferredProps(fn ($r) => $r->where('publicComments.0.canDelete', true)));
+    $this->actingAs($classmate)->get($class->url("assignments/{$class->assignmentSection->id}"))
+        ->assertInertia(fn ($p) => $p->loadDeferredProps(fn ($r) => $r->where('publicComments.0.canDelete', false)));
+
+    $this->actingAs($classmate)->delete($class->url("class-comments/{$one}"))->assertForbidden();
+    $this->actingAs($class->student)->delete($class->url("class-comments/{$one}"))->assertRedirect();
+    $this->actingAs($class->ta)->delete($class->url("class-comments/{$two}"))->assertRedirect();
+
+    expect($class->run(fn () => Comment::query()->count()))->toBe(0);
 });

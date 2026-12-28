@@ -5,14 +5,56 @@ on:
     branches:
       - main
   pull_request:
+  # The full browser suite every night (PRs run only @critical).
+  schedule:
+    - cron: '0 19 * * *' # 02:00 in Bangkok
+  workflow_dispatch:
+
+# A new push to the same branch or PR cancels the run still going.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
-jobs:
-  ci:
-    runs-on: ubuntu-latest
+env:
+  DB_CONNECTION: pgsql
+  DB_HOST: 127.0.0.1
+  DB_PORT: 5432
+  DB_USERNAME: gibilms
+  DB_PASSWORD: secret
 
+jobs:
+  # Lint, formatting, types, copy rules, translations and static analysis.
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: npm run check
+      - run: npm run types:check
+      - run: npm run copy:check
+      - run: npm run i18n:check
+      - run: vendor/bin/pint --parallel --test
+      - run: vendor/bin/phpstan analyse --memory-limit=1G --no-progress
+
+  # Fast tests without a database: Pest unit and Vitest.
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: vendor/bin/pest --testsuite=Unit
+      - run: npm run test:unit
+
+  # Pest feature tests on Postgres and MinIO, with the coverage gate.
+  integration:
+    runs-on: ubuntu-latest
     services:
       postgres:
         image: postgres:17
@@ -27,61 +69,127 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-
     env:
-      DB_CONNECTION: pgsql
-      DB_HOST: 127.0.0.1
-      DB_PORT: 5432
       DB_DATABASE: gibilms_test
-      DB_USERNAME: gibilms
-      DB_PASSWORD: secret
-
+      # FileStorageContractTest runs its S3 cases against this MinIO.
+      MINIO_ENDPOINT: http://127.0.0.1:9000
     steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Setup PHP
-        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
+      - uses: ./.github/actions/setup
         with:
-          php-version: '8.5'
-          tools: composer:v2
-          coverage: none
+          coverage: 'true'
 
-      - name: Setup Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      # A service container cannot be given `server /data`, so MinIO starts here.
+      # Docker Hub no longer carries minio/minio; Chainguard publishes it.
+      - name: Start MinIO
+        run: |
+          docker run -d --name minio -p 9000:9000 -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin cgr.dev/chainguard/minio server /data
+          for _ in $(seq 1 30); do curl -sf http://127.0.0.1:9000/minio/health/live && break; sleep 1; done
+
+      # The whole Pest suite once, in parallel, measured: fails under 85%
+      # (docs/testing.md section 4); the total goes to the run summary.
+      - name: Pest with coverage
+        env:
+          XDEBUG_MODE: coverage
+        run: |
+          mkdir -p coverage
+          php artisan test --parallel --coverage --min=85 --coverage-clover=coverage/clover.xml --coverage-html=coverage/html | tee coverage/summary.txt
+          echo "### PHP coverage: $(grep -o 'Total: *[0-9.]* *%' coverage/summary.txt | tail -1)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          node-version: '22'
+          name: coverage
+          path: coverage/
+          retention-days: 7
 
-      - name: Setup Application
-        run: composer setup
+  # Playwright in 3 shards. PRs run the @critical tests (UAT level 1 and the
+  # layout check); pushes to main, the nightly run and manual runs run all.
+  e2e:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: gibilms_test
+          POSTGRES_USER: gibilms
+          POSTGRES_PASSWORD: secret
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U gibilms"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          build: 'true'
 
-      - name: Run CI Checks
-        run: composer ci:check
-
-      # composer setup already ran `npm run build`, which the browser tests serve.
+      - name: Cache Playwright browser
+        id: browser-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - name: Install Playwright browser
+        if: steps.browser-cache.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps chromium
+      - name: Install browser system packages
+        if: steps.browser-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
 
-      # The browser tests sign in with the seeded accounts (tests/Browser/auth.spec.ts).
-      - name: Seed demo data
-        run: php artisan migrate:fresh --seed --force
-
+      # The tests create and seed their own database, gibilms_e2e
+      # (tests/Browser/global-setup.ts), and serve the built app.
       - name: Run browser tests
-        run: npm run test:browser
+        run: >-
+          npx playwright test --shard=${{ matrix.shard }}/3
+          ${{ github.event_name == 'pull_request' && '--grep "@critical|@setup"' || '' }}
 
-      - name: Upload Playwright report
+      - name: Report flaky tests
+        if: always()
+        run: node scripts/flaky-report.mjs
+
+      - name: Upload Playwright report and logs
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report
-          path: test-results/
+          name: playwright-shard-${{ matrix.shard }}
+          path: |
+            playwright-report/
+            test-results/
+            storage/logs/
           retention-days: 7
+
+  # A failed nightly run opens an issue, so it is not missed.
+  nightly-alert:
+    needs: [static, unit, integration, e2e]
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: >-
+          gh issue create --repo "${{ github.repository }}"
+          --title "Nightly tests failed $(date -u +%Y-%m-%d)"
+          --body "The nightly run failed: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
 
   # Build the single production image in CI so the VPS never builds (spec: Dokploy).
   image:
-    needs: ci
+    needs: [static, unit, integration, e2e]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
 

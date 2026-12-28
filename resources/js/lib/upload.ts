@@ -24,7 +24,7 @@ export class UploadNetworkError extends UploadError {}
 export class UploadStorageFullError extends UploadError {}
 
 /** S3-style storage says it is out of space (507, or an error code in the XML body). */
-function storageFull(status: number, body: string): boolean {
+export function storageFull(status: number, body: string): boolean {
     return (
         status === 507 ||
         /<Code>(QuotaExceeded|InsufficientStorage|StorageQuotaExceeded)<\/Code>/.test(
@@ -34,6 +34,35 @@ function storageFull(status: number, body: string): boolean {
 }
 
 const RESUME_KEY = 'gibilms.uploads';
+
+/** Byte range [start, end) of part `number` (1-based); the last part is shorter. */
+export function partRange(
+    number: number,
+    fileSize: number,
+    partSize: number,
+): [number, number] {
+    const start = (number - 1) * partSize;
+
+    return [start, Math.min(start + partSize, fileSize)];
+}
+
+/** Bytes already safe in storage, from the numbers of the stored parts. */
+export function storedBytes(
+    parts: number[],
+    fileSize: number,
+    partSize: number,
+): number {
+    return parts.reduce((sum, n) => {
+        const [start, end] = partRange(n, fileSize, partSize);
+
+        return sum + Math.max(0, end - start);
+    }, 0);
+}
+
+/** Share of the file sent, 0 to 1 (an empty file counts as done). */
+export function progressOf(sentBytes: number, fileSize: number): number {
+    return Math.min(1, sentBytes / Math.max(fileSize, 1));
+}
 
 export function csrfToken(): string {
     const match = document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]+)/);
@@ -192,12 +221,10 @@ export async function uploadFile(
 
     const done = new Map(session.uploaded.map((p) => [p.number, p.etag]));
     const partSize = session.partSize;
-    const sizeOf = (number: number) =>
-        Math.min(partSize, file.size - (number - 1) * partSize);
     // Bytes already stored count from the start, so a resume starts where it stopped.
-    let stored = [...done.keys()].reduce((sum, n) => sum + sizeOf(n), 0);
+    let stored = storedBytes([...done.keys()], file.size, partSize);
     const report = (inFlight: number) =>
-        onProgress(Math.min(1, (stored + inFlight) / Math.max(file.size, 1)));
+        onProgress(progressOf(stored + inFlight, file.size));
     report(0);
 
     for (const part of session.parts) {
@@ -205,14 +232,10 @@ export async function uploadFile(
             continue;
         }
 
-        const start = (part.number - 1) * partSize;
-        const etag = await putPart(
-            part.url,
-            file.slice(start, start + partSize),
-            report,
-        );
+        const [start, end] = partRange(part.number, file.size, partSize);
+        const etag = await putPart(part.url, file.slice(start, end), report);
         done.set(part.number, etag);
-        stored += sizeOf(part.number);
+        stored += end - start;
         report(0);
     }
 
@@ -262,4 +285,18 @@ export function uploadErrorMessage(
     }
 
     return t('The file could not be uploaded. Try again.');
+}
+
+/**
+ * Room for every one of these files? Asked once before a batch starts, so it
+ * fails as a whole instead of halfway. Throws UploadStorageFullError if not.
+ */
+export async function checkRoom(
+    basePath: string,
+    files: File[],
+): Promise<void> {
+    await api<{ ok: boolean }>(`${basePath}/uploads/check`, {
+        method: 'POST',
+        body: JSON.stringify({ sizes: files.map((f) => f.size) }),
+    });
 }

@@ -5,6 +5,7 @@ use App\Modules\Integrations\Controllers\UploadController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth', 'verified', 'institution'])->prefix('u/{institution}')->group(function () {
+    Route::post('uploads/check', [UploadController::class, 'check'])->middleware('throttle:60,1')->name('uploads.check');
     Route::post('uploads', [UploadController::class, 'store'])->middleware('throttle:60,1')->name('uploads.store');
     Route::get('uploads/{file}', [UploadController::class, 'show'])->name('uploads.show');
     Route::post('uploads/{file}/complete', [UploadController::class, 'complete'])->name('uploads.complete');

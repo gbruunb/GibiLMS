@@ -5,6 +5,7 @@ namespace App\Modules\Integrations\Controllers;
 use App\Http\Controllers\Controller;
 use App\Modules\Integrations\Contracts\FileStorage;
 use App\Modules\Integrations\Services\LocalFileStorage;
+use App\Support\DownloadName;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
@@ -29,7 +30,7 @@ final class LocalStorageController extends Controller
 
         return response($content, 200, [
             'Content-Type' => 'application/octet-stream',
-            'Content-Disposition' => "attachment; filename*=UTF-8''".rawurlencode($name),
+            'Content-Disposition' => DownloadName::contentDisposition($name),
         ]);
     }
 }

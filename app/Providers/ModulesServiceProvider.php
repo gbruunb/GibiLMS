@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Models\User;
 use App\Modules\Assignments\Events\AssignmentPublished;
+use App\Modules\Assignments\Events\MaterialPublished;
 use App\Modules\Courses\Actions\NotifyInvitations;
 use App\Modules\Courses\Events\AnnouncementPosted;
 use App\Modules\Courses\Support\SectionRoles;
@@ -91,6 +92,7 @@ class ModulesServiceProvider extends ServiceProvider
         Event::listen(SubmissionStateChanged::class, [SendLmsNotifications::class, 'stateChanged']);
         Event::listen(GradesReleased::class, [SendLmsNotifications::class, 'released']);
         Event::listen(AnnouncementPosted::class, [SendLmsNotifications::class, 'announced']);
+        Event::listen(MaterialPublished::class, [SendLmsNotifications::class, 'materialPublished']);
 
         // MAIL-3: FastUNB allows 300 requests per minute.
         RateLimiter::for('fastunb', fn () => Limit::perMinute(300));

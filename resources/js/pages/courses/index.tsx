@@ -1,6 +1,7 @@
 import { Deferred, Head, Link, useForm } from '@inertiajs/react';
 import {
     ArrowRight,
+    ChevronDown,
     BookOpen,
     Building2,
     KeyRound,
@@ -114,7 +115,7 @@ function CourseList({ courses }: { courses: CourseCard[] }) {
                     icon={BookOpen}
                     title={t('No courses yet')}
                     description={t(
-                        'Join a class with the code from your instructor.',
+                        'Join a class with the code from your instructor, or create a course to teach with the button above.',
                     )}
                     action={
                         <Button onClick={() => joinDialog.open()}>
@@ -127,9 +128,11 @@ function CourseList({ courses }: { courses: CourseCard[] }) {
         );
     }
 
-    return (
+    const active = courses.filter((c) => !c.archived);
+    const archived = courses.filter((c) => c.archived);
+    const cards = (list: CourseCard[]) => (
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {courses.map((c) => (
+            {list.map((c) => (
                 <li key={c.id}>
                     <Link
                         href={
@@ -181,6 +184,27 @@ function CourseList({ courses }: { courses: CourseCard[] }) {
                 </li>
             ))}
         </ul>
+    );
+
+    return (
+        <div className="space-y-6">
+            {active.length > 0 && cards(active)}
+            {/* Finished courses stay reachable, out of the way. */}
+            {archived.length > 0 && (
+                <details className="group space-y-4">
+                    <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-semibold text-muted-foreground">
+                        <ChevronDown
+                            aria-hidden="true"
+                            className="size-4 transition-transform group-open:rotate-180"
+                        />
+                        {t('Archived courses (:count)', {
+                            count: archived.length,
+                        })}
+                    </summary>
+                    <div className="mt-4">{cards(archived)}</div>
+                </details>
+            )}
+        </div>
     );
 }
 

@@ -28,6 +28,7 @@ function cloudflareReports(array $buckets, array $actions): void
     Cache::forget('r2-usage');
     // A fresh fake each time: Http::fake() adds stubs, and the first match wins.
     Http::swap(new Factory);
+    Http::preventStrayRequests();
 
     $storage = [];
     foreach ($buckets as $bucket => $bytes) {
@@ -184,4 +185,16 @@ test('near a limit Cloudflare is read again within seconds, otherwise every few 
     $this->travel(20)->seconds();
     $usage->snapshot();
     Http::assertSentCount(2);
+});
+
+test('a batch of files is checked as a whole before any of them starts', function () {
+    cloudflareReports(['dev' => 600], []);
+    $class = Classroom::make();
+    $this->actingAs($class->student);
+
+    // 600 used: two files of 150 fit (900), three do not (1050).
+    $this->postJson($class->url('uploads/check'), ['sizes' => [150, 150]])->assertOk();
+    $this->postJson($class->url('uploads/check'), ['sizes' => [150, 150, 150]])
+        ->assertStatus(507)
+        ->assertJson(['message' => __("The system's file storage is full. Contact your system administrator.")]);
 });

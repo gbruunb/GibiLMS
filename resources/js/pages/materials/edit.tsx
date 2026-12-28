@@ -15,6 +15,9 @@ import type { UploadPending } from '@/components/lms/file-uploader';
 import { MarkdownEditor } from '@/components/markdown/markdown-editor';
 import { PageBody, PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Label } from '@/components/ui/label';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -36,11 +39,13 @@ type Link = { url: string; title: string };
 type Props = {
     course: { id: number; code: string; title: string };
     modules: { id: number; title: string }[];
+    sections: { id: number; name: string }[];
     material: {
         id: number;
         title: string;
         body: string;
         published: boolean;
+        sectionIds: number[] | null;
         files: UploadedFile[];
         links: Link[];
     } | null;
@@ -51,6 +56,7 @@ type Props = {
 export default function MaterialEdit({
     course,
     modules,
+    sections,
     material,
     moduleId,
 }: Props) {
@@ -67,7 +73,10 @@ export default function MaterialEdit({
         files: material?.files ?? ([] as UploadedFile[]),
         links: material?.links ?? ([] as Link[]),
         publish: material ? material.published : true,
+        // Empty: every section.
+        section_ids: material?.sectionIds ?? ([] as number[]),
     });
+    const someSections = form.data.section_ids.length > 0;
     const errors = form.errors as Record<string, string | undefined>;
     const heading = material ? t('Edit material') : t('New material');
 
@@ -79,6 +88,7 @@ export default function MaterialEdit({
             module_id:
                 data.module_id === 'none' ? null : Number(data.module_id),
             publish: data.publish,
+            section_ids: data.section_ids.length > 0 ? data.section_ids : null,
             file_ids: data.files.map((f) => f.id),
             links: data.links
                 .filter((l) => l.url.trim() !== '')
@@ -129,7 +139,7 @@ export default function MaterialEdit({
                     <section className="space-y-5 rounded-xl border bg-card p-5 shadow-xs sm:p-6">
                         <div className="grid items-start gap-5 sm:grid-cols-[minmax(0,1fr)_16rem]">
                             <Field
-                                label={t('Title')}
+                                label={t('Name')}
                                 htmlFor="title"
                                 error={form.errors.title}
                             >
@@ -184,6 +194,7 @@ export default function MaterialEdit({
                         >
                             <MarkdownEditor
                                 id="body"
+                                label={t('Content')}
                                 value={form.data.body}
                                 onChange={(v) => form.setData('body', v)}
                                 placeholder={t(
@@ -292,7 +303,7 @@ export default function MaterialEdit({
                         </fieldset>
                     </section>
 
-                    <section className="space-y-3 rounded-xl border bg-card p-5 shadow-xs sm:p-6">
+                    <section className="space-y-4 rounded-xl border bg-card p-5 shadow-xs sm:p-6">
                         <h2 className="font-semibold">{t('Who sees it')}</h2>
                         <ToggleGroup
                             type="single"
@@ -305,21 +316,110 @@ export default function MaterialEdit({
                         >
                             <ToggleGroupItem value="publish">
                                 <Eye aria-hidden="true" />
-                                {t('Students in every section')}
+                                {t('Publish to students')}
                             </ToggleGroupItem>
                             <ToggleGroupItem value="draft">
                                 <EyeOff aria-hidden="true" />
                                 {t('Keep as draft')}
                             </ToggleGroupItem>
                         </ToggleGroup>
+
+                        {sections.length > 1 && (
+                            <fieldset className="space-y-3">
+                                <legend className="mb-2 text-sm font-medium">
+                                    {t('Sections')}
+                                </legend>
+                                <RadioGroup
+                                    value={someSections ? 'some' : 'all'}
+                                    onValueChange={(v) =>
+                                        form.setData(
+                                            'section_ids',
+                                            v === 'all' ? [] : [sections[0].id],
+                                        )
+                                    }
+                                    className="gap-2"
+                                >
+                                    <div className="flex items-center gap-2">
+                                        <RadioGroupItem
+                                            value="all"
+                                            id="sections-all"
+                                        />
+                                        <Label
+                                            htmlFor="sections-all"
+                                            className="font-normal"
+                                        >
+                                            {t('Every section')}
+                                        </Label>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        <RadioGroupItem
+                                            value="some"
+                                            id="sections-some"
+                                        />
+                                        <Label
+                                            htmlFor="sections-some"
+                                            className="font-normal"
+                                        >
+                                            {t('Only some sections')}
+                                        </Label>
+                                    </div>
+                                </RadioGroup>
+                                {someSections && (
+                                    <div className="flex flex-wrap gap-x-5 gap-y-2 pl-6">
+                                        {sections.map((sec) => (
+                                            <label
+                                                key={sec.id}
+                                                className="flex items-center gap-2 text-sm"
+                                            >
+                                                <Checkbox
+                                                    checked={form.data.section_ids.includes(
+                                                        sec.id,
+                                                    )}
+                                                    onCheckedChange={(c) => {
+                                                        const next = c
+                                                            ? [
+                                                                  ...form.data
+                                                                      .section_ids,
+                                                                  sec.id,
+                                                              ]
+                                                            : form.data.section_ids.filter(
+                                                                  (id) =>
+                                                                      id !==
+                                                                      sec.id,
+                                                              );
+                                                        // Unticking the last one means every section again.
+                                                        form.setData(
+                                                            'section_ids',
+                                                            next,
+                                                        );
+                                                    }}
+                                                />
+                                                {sec.name}
+                                            </label>
+                                        ))}
+                                    </div>
+                                )}
+                                <InputError
+                                    message={
+                                        errors.section_ids ??
+                                        errors['section_ids.0']
+                                    }
+                                />
+                            </fieldset>
+                        )}
+
                         <p className="text-sm text-muted-foreground">
-                            {form.data.publish
+                            {!form.data.publish
                                 ? t(
-                                      'Every section of this course sees it as soon as you save.',
-                                  )
-                                : t(
                                       'Only the teaching staff see it until you publish.',
-                                  )}
+                                  )
+                                : someSections
+                                  ? t(
+                                        'Students of the chosen sections see it as soon as you save, and get a notification.',
+                                    )
+                                  : t(
+                                        'Every section of this course sees it as soon as you save, and students get a notification.',
+                                    )}
                         </p>
                     </section>
 

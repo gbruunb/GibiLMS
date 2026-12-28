@@ -1,5 +1,13 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { BookOpen, Clock, Eye, Layers, Pencil, Undo2 } from 'lucide-react';
+import {
+    BookOpen,
+    Clock,
+    Eye,
+    Layers,
+    Pencil,
+    Undo2,
+    Users,
+} from 'lucide-react';
 import { AttachmentList } from '@/components/lms/attachment-list';
 import { PageBody, PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
@@ -21,6 +29,7 @@ type Props = {
         publishedAt: string | null;
         updatedAt: string;
         author: string | null;
+        sections: string[] | null;
         attachments: AttachmentData[];
     };
     can: { manage: boolean };
@@ -54,6 +63,12 @@ export default function MaterialShow({ course, material, can }: Props) {
                                 <Layers aria-hidden="true" />
                                 {material.unit ?? t('Not in a unit')}
                             </Badge>
+                            {material.sections && (
+                                <Badge variant="neutral">
+                                    <Users aria-hidden="true" />
+                                    {material.sections.join(', ')}
+                                </Badge>
+                            )}
                             {!material.published && (
                                 <Badge variant="warning">{t('Draft')}</Badge>
                             )}

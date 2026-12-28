@@ -165,6 +165,10 @@ return [
     ],
 
     'attributes' => [
+        'section_ids' => 'sections',
+        'section_ids.*' => 'section',
+        'sizes' => 'file sizes',
+        'sizes.*' => 'file size',
         'publish' => 'publishing',
         'direction' => 'direction',
         'address' => 'address',

@@ -3,10 +3,7 @@
 use App\Modules\Submissions\Enums\SubmissionState;
 use App\Modules\Submissions\Models\SubmissionVersion;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\Storage;
 use Tests\Support\Classroom;
-
-beforeEach(fn () => Storage::fake('local'));
 
 /**
  * Upload through the same multipart flow the browser uses; returns the file id.

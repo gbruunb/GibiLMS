@@ -1,0 +1,146 @@
+name: deploy
+
+# Staging follows main: each push whose tests and image passed is deployed.
+# Production is started by hand with the sha that passed staging, waits for
+# approval (environment "production") and never builds again.
+on:
+  workflow_run:
+    workflows: [tests]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Commit sha already deployed to staging
+        required: true
+
+# One deploy per environment at a time; a newer one waits, none is cut off.
+concurrency:
+  group: deploy-${{ github.event_name == 'workflow_dispatch' && 'production' || 'staging' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-staging:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: ${{ vars.APP_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Deploy to Dokploy and wait for /up
+        env:
+          DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
+          DOKPLOY_TOKEN: ${{ secrets.DOKPLOY_TOKEN }}
+          DOKPLOY_COMPOSE_ID: ${{ secrets.DOKPLOY_COMPOSE_ID }}
+          APP_URL: ${{ vars.APP_URL }}
+          IMAGE_TAG: ${{ github.event.workflow_run.head_sha }}
+        run: scripts/dokploy-deploy.sh
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+
+      # Sign in, open an assignment, upload and remove a small file.
+      - name: Smoke test staging
+        env:
+          SMOKE_URL: ${{ vars.APP_URL }}
+          SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
+          SMOKE_ASSIGNMENT_PATH: ${{ vars.SMOKE_ASSIGNMENT_PATH }}
+        run: npx playwright test -c playwright.smoke.config.ts
+
+      - name: Upload smoke report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-staging
+          path: test-results/
+          retention-days: 7
+
+  deploy-production:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ vars.APP_URL }}
+    permissions:
+      contents: write # the release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.sha }}
+
+      # Only an image that already went through staging.
+      - name: Check the sha passed staging
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ inputs.sha }}
+        run: |
+          ok="$(gh api "repos/${{ github.repository }}/deployments?environment=staging&sha=$SHA" --jq 'length')"
+          [ "$ok" -gt 0 ] || { echo "$SHA has not been deployed to staging" >&2; exit 1; }
+
+      - name: Deploy to Dokploy and wait for /up
+        env:
+          DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
+          DOKPLOY_TOKEN: ${{ secrets.DOKPLOY_TOKEN }}
+          DOKPLOY_COMPOSE_ID: ${{ secrets.DOKPLOY_COMPOSE_ID }}
+          APP_URL: ${{ vars.APP_URL }}
+          IMAGE_TAG: ${{ inputs.sha }}
+        run: scripts/dokploy-deploy.sh
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ inputs.sha }}
+        run: |
+          tag="v$(date -u +%Y.%m.%d)-${SHA:0:7}"
+          gh release create "$tag" --repo "${{ github.repository }}" --target "$SHA" --generate-notes --title "$tag"
+
+  # GHCR keeps the 20 newest images; older ones go (rollback reaches 20 back).
+  prune-images:
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/delete-package-versions@v5
+        with:
+          package-name: gibilms
+          package-type: container
+          min-versions-to-keep: 20
+
+  # The result, with a link to the run, in the run summary and, when the
+  # secret is set, to the team's chat webhook (Discord, Slack or Google Chat).
+  notify:
+    needs: [deploy-staging, deploy-production]
+    if: always() && (needs.deploy-staging.result != 'skipped' || needs.deploy-production.result != 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report
+        env:
+          WEBHOOK: ${{ secrets.DEPLOY_WEBHOOK_URL }}
+          STAGING: ${{ needs.deploy-staging.result }}
+          PRODUCTION: ${{ needs.deploy-production.result }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$PRODUCTION" != "skipped" ]; then where=production; result="$PRODUCTION"; else where=staging; result="$STAGING"; fi
+          text="GibiLMS deploy to $where: $result $RUN"
+          echo "### $text" >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$WEBHOOK" ]; then
+            jq -n --arg t "$text" '{content: $t, text: $t}' | curl -fsS -o /dev/null -H 'Content-Type: application/json' --data @- "$WEBHOOK"
+          fi

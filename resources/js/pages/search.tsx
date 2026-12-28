@@ -25,6 +25,7 @@ type Hit = {
     title: string;
     context: string;
     institution: string;
+    section?: string;
     url: string;
     dueAt?: string | null;
     at?: string;
@@ -227,6 +228,11 @@ function HitBody({ hit, file = false }: { hit: Hit; file?: boolean }) {
             )}
             <p className="mt-0.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
                 <span>{hit.context}</span>
+                {hit.section && (
+                    <Badge variant="neutral" size="sm">
+                        {hit.section}
+                    </Badge>
+                )}
                 {hit.institution && (
                     <span className="inline-flex items-center gap-1.5">
                         <Building2 aria-hidden="true" className="size-3.5" />

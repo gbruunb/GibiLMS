@@ -1,4 +1,6 @@
-import { Lock, MessageSquare } from 'lucide-react';
+import { Lock, MessageSquare, Trash2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { ask } from '@/lib/ask';
 import { formatRelative } from '@/lib/datetime';
 import { cn } from '@/lib/utils';
 import { useT } from '@/lib/i18n';
@@ -9,10 +11,17 @@ export type CommentData = {
     body: string;
     at: string;
     visibility: 'public' | 'private';
+    canDelete?: boolean;
 };
 
 /** Public and private comments look clearly different (COM-1). */
-export function Comment({ comment }: { comment: CommentData }) {
+export function Comment({
+    comment,
+    onDelete,
+}: {
+    comment: CommentData;
+    onDelete?: () => void;
+}) {
     const t = useT();
     const isPrivate = comment.visibility === 'private';
 
@@ -48,6 +57,32 @@ export function Comment({ comment }: { comment: CommentData }) {
                     )}
                     {isPrivate ? t('Private') : t('Visible to the class')}
                 </span>
+                {comment.canDelete && onDelete && (
+                    <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className="-my-1 hover:bg-destructive-soft"
+                        aria-label={t('Delete comment')}
+                        onClick={async () => {
+                            if (
+                                await ask({
+                                    message: t(
+                                        'Delete this comment? Everyone in the class will stop seeing it.',
+                                    ),
+                                    confirmLabel: t('Delete comment'),
+                                    destructive: true,
+                                })
+                            ) {
+                                onDelete();
+                            }
+                        }}
+                    >
+                        <Trash2
+                            aria-hidden="true"
+                            className="text-destructive"
+                        />
+                    </Button>
+                )}
             </header>
             <p className="mt-1.5 text-sm whitespace-pre-line">{comment.body}</p>
         </article>

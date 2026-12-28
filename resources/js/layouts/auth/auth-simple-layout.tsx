@@ -62,7 +62,7 @@ export default function AuthSimpleLayout({
                         ))}
                     </ul>
                 </div>
-                <p className="text-sm text-primary-foreground/70">
+                <p className="text-sm text-primary-foreground/90">
                     {t('A shared LMS for many universities')}
                 </p>
                 {/* Flat decorative squares, no gradient. */}

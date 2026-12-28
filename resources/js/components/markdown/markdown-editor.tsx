@@ -25,6 +25,7 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { shortFileName } from '@/components/lms/file-name';
+import { escapePlainUrls } from '@/components/markdown/plain-urls';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -235,9 +236,15 @@ export function MarkdownEditor({
     autoFocus = false,
     onSubmitShortcut,
     uploadBase,
+    label,
 }: {
     /** Institution root (path('')): turns on image and file upload. */
     uploadBase?: string;
+    /**
+     * Name read out for the writing area. A <label for> cannot name the
+     * editable div, so it is set here; falls back to the placeholder.
+     */
+    label?: string;
     id: string;
     value: string;
     onChange: (markdown: string) => void;
@@ -274,6 +281,7 @@ export function MarkdownEditor({
                 id: mode === 'preview' ? id : `${id}-preview`,
                 class: 'markdown min-h-full outline-none',
                 'aria-multiline': 'true',
+                'aria-label': label ?? placeholder ?? '',
             },
             handleKeyDown: (_view, event) => {
                 if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
@@ -785,9 +793,7 @@ function keepPlainUrlsPlain(editor: Editor) {
             return encoded;
         }
 
-        return encoded
-            .replace(/\b(https?):\/\//gi, '$1\\://')
-            .replace(/(^|[^\w.\\/])www\./gi, '$1www\\.');
+        return escapePlainUrls(encoded);
     };
 }
 

@@ -102,12 +102,15 @@ final class SectionRoles
     /**
      * Admins and anyone already teaching here may create courses (spec role table).
      */
+    /**
+     * Anyone in the institution can start a course and teach it: roles are per
+     * section, so the same person can teach one class and study in another.
+     */
     public function canCreateCourses(User $user): bool
     {
-        return $this->isInstitutionAdmin($user) || Enrollment::query()
+        return InstitutionMember::query()
             ->where('user_id', $user->id)
             ->where('status', 'active')
-            ->where('role', EnrollmentRole::Instructor->value)
             ->exists();
     }
 }

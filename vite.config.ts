@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import laravel from 'laravel-vite-plugin';
 import { bunny } from 'laravel-vite-plugin/fonts';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, lazyPlugins } from 'vite-plus';
 
 export default defineConfig({
@@ -26,6 +27,17 @@ export default defineConfig({
             formVariants: true,
         }),
     ]),
+    // Unit tests of plain TypeScript (no browser): `npm run test:unit`.
+    test: {
+        include: ['resources/js/**/*.test.ts'],
+        environment: 'node',
+    },
+    resolve: {
+        // fileURLToPath, not URL.pathname: the project path has a space.
+        alias: {
+            '@': fileURLToPath(new URL('./resources/js', import.meta.url)),
+        },
+    },
     server: {
         watch: {
             ignored: [

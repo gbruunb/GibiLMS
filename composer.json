@@ -70,7 +70,12 @@
             "npm run copy:check",
             "npm run i18n:check",
             "npm run types:check",
+            "npm run test:unit",
             "@test"
+        ],
+        "test:coverage": [
+            "@putenv XDEBUG_MODE=coverage",
+            "@php -d zend_extension=xdebug.so vendor/bin/pest --coverage --min=85"
         ],
         "types:check": [
             "phpstan analyse --memory-limit=1G"

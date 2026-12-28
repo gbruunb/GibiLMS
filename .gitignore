@@ -23,6 +23,7 @@ Homestead.yaml
 npm-debug.log
 yarn-error.log
 /auth.json
+/.claude
 /.fleet
 /.idea
 /.nova
@@ -47,3 +48,7 @@ yarn-error.log
 
 /playwright-report
 /test-results
+
+# Signed-in browser state of the E2E roles (tests/Browser/auth.setup.ts)
+/tests/Browser/.auth/
+/coverage/

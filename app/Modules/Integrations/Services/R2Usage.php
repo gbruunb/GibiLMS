@@ -181,7 +181,52 @@ final class R2Usage
 
     private function over(int $used, int $limit): bool
     {
-        return $used > $limit * (100 - (float) config('services.cloudflare.reserve_percent')) / 100;
+        return self::passes($used, $limit, (float) config('services.cloudflare.reserve_percent'));
+    }
+
+    /** True once $used is past the limit minus the reserve kept for lagging figures. */
+    public static function passes(int $used, int $limit, float $reservePercent): bool
+    {
+        return $used > $limit * (100 - $reservePercent) / 100;
+    }
+
+    /**
+     * Storage of the whole account: the newest reading of each bucket, added
+     * up. Rows come newest first, as the query orders them.
+     *
+     * @param  array<int, mixed>  $rows  r2StorageAdaptiveGroups
+     */
+    public static function storageFromRows(array $rows): int
+    {
+        $latest = [];
+
+        foreach ($rows as $row) {
+            $bucket = (string) ($row['dimensions']['bucketName'] ?? '');
+            $latest[$bucket] ??= (int) ($row['max']['payloadSize'] ?? 0) + (int) ($row['max']['metadataSize'] ?? 0);
+        }
+
+        return array_sum($latest);
+    }
+
+    /**
+     * Requests this month by pricing class; free ones (deletes, aborts) count in neither.
+     *
+     * @param  array<int, mixed>  $rows  r2OperationsAdaptiveGroups
+     * @return array{0: int, 1: int} Class A, Class B
+     */
+    public static function requestsFromRows(array $rows): array
+    {
+        $classA = 0;
+        $classB = 0;
+
+        foreach ($rows as $row) {
+            $action = (string) ($row['dimensions']['actionType'] ?? '');
+            $requests = (int) ($row['sum']['requests'] ?? 0);
+            $classA += in_array($action, self::CLASS_A, true) ? $requests : 0;
+            $classB += in_array($action, self::CLASS_B, true) ? $requests : 0;
+        }
+
+        return [$classA, $classB];
     }
 
     private function configured(): bool
@@ -260,27 +305,13 @@ final class R2Usage
             /** @var array<string, mixed> $account */
             $account = $response->json('data.viewer.accounts.0') ?? [];
 
-            // Latest reading per bucket, added up across the account.
-            $latest = [];
-            foreach ((array) ($account['storage'] ?? []) as $row) {
-                $bucket = (string) ($row['dimensions']['bucketName'] ?? '');
-                $latest[$bucket] ??= (int) ($row['max']['payloadSize'] ?? 0) + (int) ($row['max']['metadataSize'] ?? 0);
-            }
-
-            $classA = 0;
-            $classB = 0;
-            foreach ((array) ($account['operations'] ?? []) as $row) {
-                $action = (string) ($row['dimensions']['actionType'] ?? '');
-                $requests = (int) ($row['sum']['requests'] ?? 0);
-                $classA += in_array($action, self::CLASS_A, true) ? $requests : 0;
-                $classB += in_array($action, self::CLASS_B, true) ? $requests : 0;
-            }
+            [$classA, $classB] = self::requestsFromRows((array) ($account['operations'] ?? []));
 
             return [
                 'ok' => true,
                 'error' => null,
                 'measuredAt' => $now->toIso8601String(),
-                'storage' => array_sum($latest),
+                'storage' => self::storageFromRows((array) ($account['storage'] ?? [])),
                 'classA' => $classA,
                 'classB' => $classB,
             ];

@@ -17,7 +17,9 @@ import { useState } from 'react';
 import InputError from '@/components/input-error';
 import { AccountIndicator } from '@/components/lms/account-indicator';
 import { ClassComments } from '@/components/lms/class-comments';
-import { Comment } from '@/components/lms/comment';
+import { PrivateComments } from '@/components/lms/private-comments';
+import { RubricResult } from '@/components/lms/rubric-result';
+import type { RubricRow } from '@/components/lms/rubric-result';
 import type { CommentData } from '@/components/lms/comment';
 import { DueDate } from '@/components/lms/due-date';
 import { FileUploader } from '@/components/lms/file-uploader';
@@ -45,10 +47,9 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Field } from '@/components/ui-kit/field';
-import { notify, notifyFirstError } from '@/lib/notify';
+import { notify } from '@/lib/notify';
 import { formatDateTime } from '@/lib/datetime';
 import { formatPoints } from '@/lib/format';
 import { useT } from '@/lib/i18n';
@@ -64,14 +65,6 @@ type Version = {
     receiptCode: string;
     text: string | null;
     attachments: AttachmentData[];
-};
-type RubricRow = {
-    title: string;
-    description: string | null;
-    max: string;
-    points: string;
-    level: string | null;
-    comment: string | null;
 };
 type Props = {
     assignment: {
@@ -609,77 +602,6 @@ function WithdrawButton({ publicationId }: { publicationId: number }) {
     );
 }
 
-/** Private comments: only the student and teaching staff (COM-1, purple surface). */
-function PrivateComments({
-    publicationId,
-    privateComments,
-}: {
-    publicationId: number;
-    privateComments: CommentData[];
-}) {
-    const t = useT();
-    const path = useInstitutionPath();
-    const form = useForm({ body: '' });
-
-    return (
-        <section
-            aria-labelledby="private-title"
-            className="space-y-3 rounded-xl border border-private/25 bg-private-soft p-4"
-        >
-            <div className="space-y-0.5">
-                <h2
-                    id="private-title"
-                    className="flex items-center gap-2 font-semibold text-private"
-                >
-                    <Lock aria-hidden="true" className="size-4" />
-                    {t('Private comments')}
-                </h2>
-                <p className="text-sm text-muted-foreground">
-                    {t('Only you and the teaching staff see these.')}
-                </p>
-            </div>
-            <form
-                className="space-y-2"
-                onSubmit={(e) => {
-                    e.preventDefault();
-                    form.post(
-                        path(`assignments/${publicationId}/private-comments`),
-                        {
-                            preserveScroll: true,
-                            onSuccess: () => form.reset(),
-                            onError: notifyFirstError,
-                        },
-                    );
-                }}
-            >
-                <Label htmlFor="private-body" className="sr-only">
-                    {t('Private comment')}
-                </Label>
-                <Textarea
-                    id="private-body"
-                    rows={2}
-                    value={form.data.body}
-                    onChange={(e) => form.setData('body', e.target.value)}
-                    aria-invalid={!!form.errors.body || undefined}
-                />
-                <InputError message={form.errors.body} />
-                <Button
-                    size="sm"
-                    type="submit"
-                    disabled={form.data.body.trim() === ''}
-                >
-                    <Send aria-hidden="true" />
-                    {t('Send privately')}
-                </Button>
-            </form>
-            {/* Newest first under the box, so the box stays in place. */}
-            {[...privateComments].reverse().map((c) => (
-                <Comment key={c.id} comment={c} />
-            ))}
-        </section>
-    );
-}
-
 /**
  * Returned for revision (or excused): the reason at the top of the page, so
  * the student sees it without opening the submission history.
@@ -720,69 +642,5 @@ function SubmissionNotice({
                 </p>
             </AlertDescription>
         </Alert>
-    );
-}
-
-/** The released score per rubric criterion, with the level and the grader's note. */
-function RubricResult({ rows }: { rows: RubricRow[] }) {
-    const t = useT();
-
-    return (
-        <section aria-labelledby="rubric-result-title" className="space-y-2">
-            <h3
-                id="rubric-result-title"
-                className="text-sm font-semibold text-muted-foreground"
-            >
-                {t('Score by rubric')}
-            </h3>
-            <ul className="divide-y rounded-lg border">
-                {rows.map((row, i) => {
-                    const ratio =
-                        Number(row.max) > 0
-                            ? Number(row.points) / Number(row.max)
-                            : 0;
-
-                    return (
-                        <li key={i} className="space-y-1.5 p-3">
-                            <div className="flex items-start justify-between gap-3">
-                                <p className="min-w-0 text-sm font-medium">
-                                    {row.title}
-                                </p>
-                                <p className="tabular shrink-0 text-sm">
-                                    <span className="font-semibold">
-                                        {formatPoints(row.points)}
-                                    </span>
-                                    <span className="text-muted-foreground">
-                                        {' '}
-                                        / {formatPoints(row.max)}
-                                    </span>
-                                </p>
-                            </div>
-                            <div
-                                aria-hidden="true"
-                                className="h-1.5 overflow-hidden rounded-full bg-secondary"
-                            >
-                                <div
-                                    className="h-full rounded-full bg-status-graded"
-                                    style={{
-                                        width: `${Math.min(100, Math.max(0, ratio * 100))}%`,
-                                    }}
-                                />
-                            </div>
-                            {row.level && (
-                                <Badge variant="neutral" size="sm">
-                                    {row.level}
-                                </Badge>
-                            )}
-                            {row.comment && (
-                                <p className="text-sm whitespace-pre-line text-muted-foreground">
-                                    {row.comment}
-                                </p>
-                            )}
-                        </li>
-                    );
-                })}
-            </ul>
-        </section>
     );
 }

@@ -24,6 +24,9 @@ Route::middleware(['auth', 'verified', 'institution'])->prefix('u/{institution}'
     Route::post('courses', [CourseController::class, 'store'])->name('courses.store');
     Route::get('courses/{course}', [CourseController::class, 'show'])->name('courses.show');
     Route::patch('courses/{course}/settings', [CourseController::class, 'updateSettings'])->name('courses.settings');
+    Route::post('courses/{course}/archive', [CourseController::class, 'archive'])->name('courses.archive');
+    Route::post('courses/{course}/unarchive', [CourseController::class, 'unarchive'])->name('courses.unarchive');
+    Route::delete('courses/{course}', [CourseController::class, 'destroy'])->name('courses.destroy');
     Route::post('courses/{course}/sections', [SectionController::class, 'store'])->name('sections.store');
 
     Route::get('sections/{section}', [SectionController::class, 'show'])->name('sections.show');
@@ -34,6 +37,7 @@ Route::middleware(['auth', 'verified', 'institution'])->prefix('u/{institution}'
     Route::post('announcements/{announcement}/replies', [StreamController::class, 'reply'])->middleware('throttle:30,1')->name('announcements.reply');
     Route::delete('replies/{comment}', [StreamController::class, 'destroyReply'])->name('announcements.reply.destroy');
     Route::post('sections/{section}/stream/read', [StreamController::class, 'markRead'])->name('stream.read');
+    Route::delete('class-comments/{comment}', [StreamController::class, 'destroyComment'])->name('assignments.comment.destroy');
     Route::post('assignments/{assignmentSection}/comments', [StreamController::class, 'comment'])->middleware('throttle:30,1')->name('assignments.comment');
     Route::patch('sections/{section}/notifications', [SectionController::class, 'mute'])->name('sections.mute');
     Route::get('sections/{section}/members', [SectionMemberController::class, 'index'])->name('sections.members');

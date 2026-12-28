@@ -3,7 +3,9 @@
 use App\Models\User;
 use App\Modules\Assignments\Actions\ManageModules;
 use App\Modules\Assignments\Models\Material;
+use App\Modules\Courses\Enums\EnrollmentRole;
 use App\Modules\Courses\Models\CourseModule;
+use App\Modules\Courses\Models\Section;
 use App\Modules\Integrations\Models\File;
 use Tests\Support\Classroom;
 
@@ -197,4 +199,47 @@ test('a draft is published with one press and can go back to draft', function ()
     $this->post($class->url("materials/{$material->id}/unpublish"))->assertForbidden();
     $this->actingAs($class->instructor)->post($class->url("materials/{$material->id}/unpublish"))->assertRedirect();
     $this->actingAs($class->student)->get($class->url("materials/{$material->id}"))->assertNotFound();
+});
+
+test('a material for chosen sections stays out of the other sections, and only they are notified', function () {
+    $class = Classroom::make();
+    $other = $class->run(fn () => Section::factory()->create(['course_id' => $class->course->id, 'name' => 'Sec 2']));
+    $classmate = User::factory()->create();
+    Classroom::member($class->institution, $classmate);
+    $class->run(fn () => Classroom::enroll($other, $classmate, EnrollmentRole::Student));
+
+    $this->actingAs($class->instructor)->post($class->url("courses/{$class->course->id}/materials"), materialPayload(['section_ids' => [$class->section->id]]));
+    $material = $class->run(fn () => Material::query()->sole());
+
+    $this->actingAs($class->student)->get($class->url("materials/{$material->id}"))->assertOk();
+    $this->actingAs($classmate)->get($class->url("materials/{$material->id}"))->assertNotFound();
+    $this->get($class->url("sections/{$other->id}"))->assertInertia(fn ($p) => $p->where('materials', []));
+    $this->get($class->url("courses/{$class->course->id}"))->assertInertia(fn ($p) => $p->where('materials', []));
+    $this->get('/search?q=Week')->assertInertia(fn ($p) => $p->loadDeferredProps(fn ($r) => $r->has('results.materials', 0)));
+
+    $kinds = fn (User $u) => $class->run(fn () => $u->notifications()->pluck('data')->map(fn ($d) => $d['kind'])->all());
+    expect($kinds($class->student))->toBe(['material_new'])
+        ->and($kinds($classmate))->toBe([])
+        ->and($kinds($class->instructor))->toBe([]);
+});
+
+test('students are notified once, when a draft is published, not on every edit', function () {
+    $class = Classroom::make();
+    $this->actingAs($class->instructor)->post($class->url("courses/{$class->course->id}/materials"), materialPayload(['publish' => false]));
+    $material = $class->run(fn () => Material::query()->sole());
+    $count = fn () => $class->run(fn () => $class->student->notifications()->count());
+
+    expect($count())->toBe(0);
+    $this->post($class->url("materials/{$material->id}/publish"));
+    expect($count())->toBe(1);
+    $this->put($class->url("materials/{$material->id}"), materialPayload(['title' => 'Renamed']));
+    expect($count())->toBe(1);
+});
+
+test('a section from another course is refused', function () {
+    $class = Classroom::make();
+    $elsewhere = Classroom::make();
+
+    $this->actingAs($class->instructor)->post($class->url("courses/{$class->course->id}/materials"), materialPayload(['section_ids' => [$elsewhere->section->id]]))
+        ->assertSessionHasErrors('section_ids.0');
 });

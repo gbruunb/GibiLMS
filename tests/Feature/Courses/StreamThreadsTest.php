@@ -3,7 +3,6 @@
 use App\Models\User;
 use App\Modules\Courses\Models\Announcement;
 use App\Modules\Integrations\Models\File;
-use App\Support\Markdown;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\Support\Classroom;
 
@@ -87,24 +86,4 @@ test('files placed in a post open for the whole section, and only own uploads co
     ]);
 
     $this->actingAs($class->student)->get($url)->assertRedirect();
-});
-
-test('markdown is escaped, colours are limited, and images only come from uploads', function () {
-    $html = Markdown::toHtml('<b>x</b> [red]{.red} [x]{.pink} ![a](https://evil.test/p.png) ![b](/u/x/files/3)');
-
-    expect($html)->toContain('&lt;b&gt;x&lt;/b&gt;')
-        ->toContain('<span class="md-color md-red">red</span>')
-        ->toContain('[x]{.pink}')
-        ->not->toContain('evil.test')
-        ->toContain('<img src="/u/x/files/3"');
-});
-
-test('an address whose link was removed in the editor stays plain text', function () {
-    // The editor writes a non-link address as `https\://` or `www\.`.
-    $html = Markdown::toHtml('see https\://example.com and www\.example.org, or [the site](https://example.net)');
-
-    expect($html)->toContain('see https://example.com and www.example.org')
-        ->not->toContain('href="https://example.com"')
-        ->not->toContain('example.org"')
-        ->toContain('<a href="https://example.net">the site</a>');
 });

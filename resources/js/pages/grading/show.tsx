@@ -538,6 +538,7 @@ function Actions({ submission, can }: Props) {
                 setDialog(null);
                 form.reset();
             },
+            onError: notifyFirstError,
         });
     };
 

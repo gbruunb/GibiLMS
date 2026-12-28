@@ -1,5 +1,7 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import {
+    Archive,
+    ArchiveRestore,
     ArrowDown,
     ArrowUp,
     BookMarked,
@@ -51,6 +53,7 @@ type MaterialRow = {
     moduleId: number | null;
     published: boolean;
     attachments: number;
+    sections: number | null;
 };
 type Props = {
     course: {
@@ -70,7 +73,14 @@ type Props = {
     modules: { id: number; title: string }[];
     assignments: AssignmentRow[];
     materials: MaterialRow[];
-    can: { manage: boolean; grade: boolean; createSection: boolean };
+    archived: boolean;
+    deletable: boolean;
+    can: {
+        archive: boolean;
+        manage: boolean;
+        grade: boolean;
+        createSection: boolean;
+    };
 };
 
 // Your role in each section, shown next to its name (UAT-CLS-06).
@@ -87,6 +97,8 @@ export default function CourseShow({
     modules,
     assignments,
     materials,
+    archived,
+    deletable,
     can,
 }: Props) {
     const t = useT();
@@ -180,6 +192,36 @@ export default function CourseShow({
                         </>
                     }
                 />
+
+                {archived && (
+                    <div
+                        role="note"
+                        className="flex flex-col gap-3 rounded-lg bg-status-returned-soft px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
+                    >
+                        <p>
+                            {t(
+                                'This course is archived: it is off the course list and My work, and nobody can join it.',
+                            )}
+                        </p>
+                        {can.archive && (
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                className="self-start bg-card sm:self-auto"
+                                onClick={() =>
+                                    router.post(
+                                        path(`courses/${course.id}/unarchive`),
+                                        {},
+                                        { preserveScroll: true },
+                                    )
+                                }
+                            >
+                                <ArchiveRestore aria-hidden="true" />
+                                {t('Restore course')}
+                            </Button>
+                        )}
+                    </div>
+                )}
 
                 <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
                     <section
@@ -344,6 +386,91 @@ export default function CourseShow({
                                         </span>
                                     </Label>
                                 </div>
+                            </section>
+                        )}
+
+                        {can.archive && (
+                            <section
+                                aria-labelledby="course-admin-title"
+                                className="space-y-3 rounded-xl border bg-card p-4 shadow-xs"
+                            >
+                                <h2
+                                    id="course-admin-title"
+                                    className="font-semibold"
+                                >
+                                    {t('Course')}
+                                </h2>
+                                {!archived && (
+                                    <div className="space-y-1.5">
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={async () => {
+                                                if (
+                                                    await ask({
+                                                        message: t(
+                                                            'Archive this course? It leaves the course list and My work for everyone, and nobody can join. You can restore it later.',
+                                                        ),
+                                                        confirmLabel:
+                                                            t('Archive course'),
+                                                    })
+                                                ) {
+                                                    router.post(
+                                                        path(
+                                                            `courses/${course.id}/archive`,
+                                                        ),
+                                                        {},
+                                                        {
+                                                            preserveScroll: true,
+                                                        },
+                                                    );
+                                                }
+                                            }}
+                                        >
+                                            <Archive aria-hidden="true" />
+                                            {t('Archive course')}
+                                        </Button>
+                                        <p className="text-sm text-muted-foreground">
+                                            {t(
+                                                'For a course that has ended. Work and grades are kept.',
+                                            )}
+                                        </p>
+                                    </div>
+                                )}
+                                {deletable ? (
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        className="text-destructive hover:bg-destructive-soft hover:text-destructive"
+                                        onClick={async () => {
+                                            if (
+                                                await ask({
+                                                    message: t(
+                                                        'Delete this empty course? This cannot be undone.',
+                                                    ),
+                                                    confirmLabel:
+                                                        t('Delete course'),
+                                                    destructive: true,
+                                                })
+                                            ) {
+                                                router.delete(
+                                                    path(
+                                                        `courses/${course.id}`,
+                                                    ),
+                                                );
+                                            }
+                                        }}
+                                    >
+                                        <Trash2 aria-hidden="true" />
+                                        {t('Delete course')}
+                                    </Button>
+                                ) : (
+                                    <p className="text-sm text-muted-foreground">
+                                        {t(
+                                            'Only a course with no work, materials, posts or students can be deleted.',
+                                        )}
+                                    </p>
+                                )}
                             </section>
                         )}
                     </aside>
@@ -685,6 +812,13 @@ function MaterialItem({
                     {!material.published && (
                         <Badge variant="warning" size="sm">
                             {t('Draft')}
+                        </Badge>
+                    )}
+                    {canManage && material.sections !== null && (
+                        <Badge variant="neutral" size="sm" className="tabular">
+                            {t('Only :count sections', {
+                                count: material.sections,
+                            })}
                         </Badge>
                     )}
                     {material.attachments > 0 && (

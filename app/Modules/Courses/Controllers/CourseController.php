@@ -144,10 +144,10 @@ final class CourseController extends Controller
                         'dueAt' => $as->due_at?->toIso8601String(),
                     ])->values(),
                 ])->values(),
-            // Students see published materials only; drafts are for the staff.
+            // Students see published materials meant for their sections; drafts are for the staff.
             'materials' => Material::query()->withCount('attachments')
                 ->where('course_id', $course->id)
-                ->when(! $manages, fn ($q) => $q->whereNotNull('published_at'))
+                ->when(! $manages, fn ($q) => $q->visibleToSections(array_values(array_map('intval', $sections->pluck('id')->all()))))
                 ->orderBy('position')->orderBy('id')->get()
                 ->map(fn (Material $m) => [
                     'id' => $m->id,
@@ -155,13 +155,80 @@ final class CourseController extends Controller
                     'moduleId' => $m->module_id,
                     'published' => $m->isPublished(),
                     'attachments' => $m->attachments_count,
+                    'sections' => $m->section_ids === null ? null : count($m->section_ids),
                 ])->values(),
+            'archived' => $course->sections()->exists() && ! $course->sections()->whereNull('archived_at')->exists(),
+            'deletable' => $user->can('archive', $course) && $this->isEmpty($course),
             'can' => [
+                'archive' => $user->can('archive', $course),
                 'manage' => $manages,
                 'grade' => $roles->isCourseStaff($user, $course),
                 'createSection' => $user->can('createSection', $course),
             ],
         ]);
+    }
+
+    /** Every section goes to the archive: off the course list, My work and joining. */
+    public function archive(Course $course): RedirectResponse
+    {
+        $this->authorize('archive', $course);
+        $course->sections()->whereNull('archived_at')->update(['archived_at' => now()]);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Course archived.')]);
+
+        return back();
+    }
+
+    public function unarchive(Course $course): RedirectResponse
+    {
+        $this->authorize('archive', $course);
+        $course->sections()->update(['archived_at' => null]);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Course restored.')]);
+
+        return back();
+    }
+
+    /**
+     * Only an empty course: no work, materials, posts or students. Anything
+     * with students' work is archived instead, so nothing of theirs is lost.
+     */
+    public function destroy(Course $course): RedirectResponse
+    {
+        $this->authorize('archive', $course);
+
+        if (! $this->isEmpty($course)) {
+            Inertia::flash('toast', ['type' => 'error', 'message' => __('Only an empty course can be deleted. Archive it instead.')]);
+
+            return back();
+        }
+
+        DB::transaction(function () use ($course) {
+            $sectionIds = $course->sections()->pluck('id');
+            // Children first: tenant foreign keys do not cascade.
+            foreach (['notification_preferences', 'invitations', 'enrollments'] as $table) {
+                DB::table($table)->whereIn('section_id', $sectionIds)->delete();
+            }
+            foreach (['modules', 'grade_categories', 'grade_scales'] as $table) {
+                DB::table($table)->where('course_id', $course->id)->delete();
+            }
+            $course->sections()->delete();
+            $course->delete();
+        });
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Course deleted.')]);
+
+        return redirect()->route('courses.index');
+    }
+
+    private function isEmpty(Course $course): bool
+    {
+        $sectionIds = $course->sections()->pluck('id');
+
+        return ! $course->assignments()->exists()
+            && ! Material::query()->where('course_id', $course->id)->exists()
+            && ! DB::table('announcements')->whereIn('section_id', $sectionIds)->exists()
+            && ! Enrollment::query()->whereIn('section_id', $sectionIds)->where('role', 'student')->exists();
     }
 
     public function updateSettings(Request $request, Course $course): RedirectResponse

@@ -8,7 +8,12 @@ import { useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { useInstitutionPath } from '@/lib/institution';
 import { notify } from '@/lib/notify';
-import { fingerprint, uploadErrorMessage, uploadFile } from '@/lib/upload';
+import {
+    checkRoom,
+    fingerprint,
+    uploadErrorMessage,
+    uploadFile,
+} from '@/lib/upload';
 import type { UploadedFile } from '@/lib/upload';
 
 type Item =
@@ -87,12 +92,30 @@ export function FileUploader({
         onChange(next.flatMap((i) => (i.status === 'done' ? [i.file] : [])));
     };
 
-    const start = (files: FileList | null) => {
-        if (!files) {
+    const start = async (files: FileList | null) => {
+        if (!files || files.length === 0) {
             return;
         }
 
-        for (const file of Array.from(files)) {
+        const chosen = Array.from(files);
+
+        if (input.current) {
+            input.current.value = '';
+        }
+
+        // A batch is checked as a whole first: all of it fits, or none starts.
+        if (chosen.length > 1) {
+            try {
+                await checkRoom(path(''), chosen);
+            } catch (error) {
+                const message = uploadErrorMessage(error, t);
+                notify.error(t('Upload failed'), { description: message });
+
+                return;
+            }
+        }
+
+        for (const file of chosen) {
             const print = fingerprint(file);
             const key = `${file.name}-${file.size}-${Date.now()}`;
 
@@ -260,7 +283,10 @@ export function FileUploader({
                 multiple
                 className="sr-only"
                 id="file-uploader-input"
-                onChange={(e) => start(e.target.files)}
+                // The drop zone below is what people press and focus.
+                aria-label={t('Attach file')}
+                tabIndex={-1}
+                onChange={(e) => void start(e.target.files)}
                 disabled={disabled}
             />
             {/* Drop zone: drag files here or press it to choose. */}
@@ -276,7 +302,7 @@ export function FileUploader({
                 onDrop={(e) => {
                     e.preventDefault();
                     setDragging(false);
-                    start(e.dataTransfer.files);
+                    void start(e.dataTransfer.files);
                 }}
                 className={cn(
                     'flex w-full flex-col items-center gap-1.5 rounded-xl border-2 border-dashed border-border-strong bg-surface px-4 py-5 text-center transition-colors hover:border-primary/60 hover:bg-primary-soft/60 focus-visible:ring-[3px] focus-visible:ring-ring/40 focus-visible:outline-none active:scale-[0.99] disabled:pointer-events-none disabled:opacity-50',

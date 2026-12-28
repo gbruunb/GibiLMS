@@ -73,7 +73,7 @@ final class GradingController extends Controller
             'publication' => self::publication($as),
             'rows' => $rows,
             'releasePreview' => fn () => $release->preview($as),
-            'publicComments' => Deferred::prop(fn () => app(ClassCommentsQuery::class)->for($as)),
+            'publicComments' => Deferred::prop(fn () => app(ClassCommentsQuery::class)->for($as, request()->user())),
             'can' => [
                 'release' => request()->user()->can('release', $as),
                 'manage' => request()->user()->can('manage', $as->assignment),

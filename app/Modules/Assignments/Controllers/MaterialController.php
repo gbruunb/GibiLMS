@@ -4,6 +4,7 @@ namespace App\Modules\Assignments\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Assignments\Actions\SaveMaterial;
+use App\Modules\Assignments\Events\MaterialPublished;
 use App\Modules\Assignments\Models\Material;
 use App\Modules\Courses\Models\Course;
 use App\Modules\Courses\Models\CourseModule;
@@ -56,6 +57,8 @@ final class MaterialController extends Controller
                 'publishedAt' => $material->published_at?->toIso8601String(),
                 'updatedAt' => $material->updated_at->toIso8601String(),
                 'author' => $material->author->name ?? null,
+                // Names of the chosen sections; null means every section.
+                'sections' => $material->section_ids === null ? null : $course->sections()->whereIn('id', $material->section_ids)->orderBy('name')->pluck('name')->values(),
                 'attachments' => SubmissionPresenter::attachments($this->listed($material)),
             ],
             'can' => ['manage' => $request->user()->can('manage', $material)],
@@ -83,7 +86,10 @@ final class MaterialController extends Controller
     public function publish(Material $material): RedirectResponse
     {
         $this->authorize('manage', $material);
-        $material->update(['published_at' => $material->published_at ?? now()]);
+        if (! $material->isPublished()) {
+            $material->update(['published_at' => now()]);
+            MaterialPublished::dispatch($material);
+        }
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Material published.')]);
 
@@ -122,7 +128,7 @@ final class MaterialController extends Controller
     }
 
     /**
-     * @return array{title: string, body?: string|null, module_id?: int|null, publish: bool, file_ids?: list<int>, links?: list<array{url: string, title?: string|null}>}
+     * @return array{title: string, body?: string|null, module_id?: int|null, publish: bool, section_ids: list<int>|null, file_ids?: list<int>, links?: list<array{url: string, title?: string|null}>}
      */
     private function validated(Request $request, Course $course): array
     {
@@ -131,6 +137,9 @@ final class MaterialController extends Controller
             'body' => ['nullable', 'string', 'max:20000'],
             'module_id' => ['nullable', 'integer', Rule::in($course->modules()->pluck('id')->all())],
             'publish' => ['required', 'boolean'],
+            // Empty: every section. Otherwise only these.
+            'section_ids' => ['nullable', 'array'],
+            'section_ids.*' => ['integer', Rule::in($course->sections()->pluck('id')->all())],
             'file_ids' => ['array'],
             'file_ids.*' => ['integer'],
             'links' => ['array', 'max:20'],
@@ -143,6 +152,7 @@ final class MaterialController extends Controller
             'body' => $data['body'] ?? null,
             'module_id' => isset($data['module_id']) ? (int) $data['module_id'] : null,
             'publish' => (bool) $data['publish'],
+            'section_ids' => empty($data['section_ids']) ? null : array_values(array_map('intval', $data['section_ids'])),
             'file_ids' => array_values(array_map('intval', $data['file_ids'] ?? [])),
             'links' => array_values($data['links'] ?? []),
         ];
@@ -174,11 +184,13 @@ final class MaterialController extends Controller
         return [
             'course' => ['id' => $course->id, 'code' => $course->code, 'title' => $course->title],
             'modules' => $course->modules()->get()->map(fn (CourseModule $m) => ['id' => $m->id, 'title' => $m->title])->values(),
+            'sections' => $course->sections()->orderBy('name')->get(['id', 'name'])->map(fn ($s) => ['id' => $s->id, 'name' => $s->name])->values(),
             'material' => $material ? [
                 'id' => $material->id,
                 'title' => $material->title,
                 'body' => $material->body ?? '',
                 'published' => $material->isPublished(),
+                'sectionIds' => $material->section_ids,
                 'files' => $listed->where('kind', 'file')->filter(fn (Attachment $a) => $a->file !== null)
                     ->map(fn (Attachment $a) => ['id' => $a->file?->id, 'name' => $a->file?->original_name, 'size' => $a->file?->size])->values(),
                 'links' => $listed->where('kind', 'link')->map(fn (Attachment $a) => ['url' => (string) $a->url, 'title' => (string) $a->title])->values(),

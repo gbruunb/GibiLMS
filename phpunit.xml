@@ -3,6 +3,7 @@
          xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
          bootstrap="vendor/autoload.php"
          colors="true"
+         executionOrder="random"
 >
     <testsuites>
         <testsuite name="Unit">
@@ -19,6 +20,10 @@
         <include>
             <directory>app</directory>
         </include>
+        <exclude>
+            <!-- One-off probes of outside services, not app code (docs/testing.md section 4). -->
+            <directory>app/Console/Commands/Spikes</directory>
+        </exclude>
     </source>
     <php>
         <ini name="memory_limit" value="1G"/>

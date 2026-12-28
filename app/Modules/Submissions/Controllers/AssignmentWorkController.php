@@ -103,7 +103,7 @@ final class AssignmentWorkController extends Controller
                 'at' => $c->created_at->toIso8601String(),
                 'visibility' => 'private',
             ])->values() : [],
-            'publicComments' => Deferred::prop(fn () => app(ClassCommentsQuery::class)->for($assignmentSection)),
+            'publicComments' => Deferred::prop(fn () => app(ClassCommentsQuery::class)->for($assignmentSection, request()->user())),
         ]);
     }
 

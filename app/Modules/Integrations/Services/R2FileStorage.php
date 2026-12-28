@@ -5,6 +5,7 @@ namespace App\Modules\Integrations\Services;
 use App\Modules\Integrations\Contracts\FileStorage;
 use App\Modules\Integrations\Data\UploadPart;
 use App\Modules\Integrations\Exceptions\StorageUnavailable;
+use App\Support\DownloadName;
 use Aws\Exception\AwsException;
 use Aws\S3\S3Client;
 
@@ -82,7 +83,7 @@ final class R2FileStorage implements FileStorage
         $command = $this->client->getCommand('GetObject', [
             'Bucket' => $this->bucket,
             'Key' => $key,
-            'ResponseContentDisposition' => 'attachment; filename*=UTF-8\'\''.rawurlencode($downloadName),
+            'ResponseContentDisposition' => DownloadName::contentDisposition($downloadName),
         ]);
 
         return (string) $this->client->createPresignedRequest($command, "+{$minutes} minutes")->getUri();

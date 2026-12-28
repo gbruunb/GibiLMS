@@ -10,6 +10,35 @@ const collator = new Intl.Collator(['th', 'en'], {
     sensitivity: 'base',
 });
 
+/**
+ * Rows in order of one column, ascending or descending. Empty values stay at
+ * the bottom both ways. Without a column the rows come back as they were.
+ */
+export function sortRows<Row>(
+    rows: Row[],
+    value: ((row: Row) => SortValue) | undefined,
+    dir: SortDir,
+): Row[] {
+    if (!value) {
+        return rows;
+    }
+
+    const sign = dir === 'asc' ? 1 : -1;
+
+    return [...rows].sort((x, y) => {
+        const a = value(x);
+        const b = value(y);
+        const aEmpty = a === null || a === undefined || a === '';
+        const bEmpty = b === null || b === undefined || b === '';
+
+        if (aEmpty || bEmpty) {
+            return aEmpty === bEmpty ? 0 : aEmpty ? 1 : -1;
+        }
+
+        return compare(a, b) * sign;
+    });
+}
+
 /** Thai and English text compare as people read them; numbers by value. */
 function compare(a: SortValue, b: SortValue): number {
     if (typeof a === 'number' && typeof b === 'number') {
@@ -32,30 +61,12 @@ export function useTableSort<Row, K extends string>(
 ) {
     const [sort, setSort] = useRemember<SortState<K>>(initial, rememberKey);
 
-    const sorted = useMemo(() => {
-        const value = columns[sort.key];
-
-        if (!value) {
-            return rows;
-        }
-
-        const sign = sort.dir === 'asc' ? 1 : -1;
-
-        return [...rows].sort((x, y) => {
-            const a = value(x);
-            const b = value(y);
-            const aEmpty = a === null || a === undefined || a === '';
-            const bEmpty = b === null || b === undefined || b === '';
-
-            if (aEmpty || bEmpty) {
-                return aEmpty === bEmpty ? 0 : aEmpty ? 1 : -1;
-            }
-
-            return compare(a, b) * sign;
-        });
+    const sorted = useMemo(
+        () => sortRows(rows, columns[sort.key], sort.dir),
         // columns is a fresh object each render; its functions read the same fields.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [rows, sort]);
+        [rows, sort],
+    );
 
     const toggle = (key: K) =>
         setSort((now) =>

@@ -103,6 +103,20 @@ final class StreamController extends Controller
         return response()->json($stream->forSection($section, $request->user(), $limit)['unread']);
     }
 
+    /** A class comment on an assignment: its author, or the section's staff. */
+    public function destroyComment(Request $request, Comment $comment): RedirectResponse
+    {
+        $as = $comment->commentable;
+        abort_unless($as instanceof AssignmentSection && $comment->visibility === 'public', 404);
+        $this->authorize('view', $as);
+        abort_unless($comment->author_id === $request->user()->id || $this->roles()->isStaff($request->user(), $as->section_id), 403);
+
+        $comment->delete();
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Comment deleted.')]);
+
+        return back();
+    }
+
     private function roles(): SectionRoles
     {
         return app(SectionRoles::class);

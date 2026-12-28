@@ -5,6 +5,7 @@ namespace App\Modules\Notifications\Actions;
 use App\Models\User;
 use App\Modules\Notifications\Notifications\DailyDigestNotification;
 use App\Modules\Notifications\Notifications\LmsNotification;
+use App\Support\ThaiTime;
 use Carbon\CarbonImmutable;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Facades\DB;
@@ -19,7 +20,7 @@ final class SendDailyDigests
     {
         $userIds = DB::table('notification_preferences')->where('channel', 'email')->where('mode', 'digest')->distinct()->pluck('user_id');
         $since = CarbonImmutable::now()->subDay();
-        $date = CarbonImmutable::now('Asia/Bangkok')->translatedFormat('j F Y');
+        $date = ThaiTime::day(now());
         $sent = 0;
 
         foreach (User::query()->whereIn('id', $userIds)->get() as $user) {

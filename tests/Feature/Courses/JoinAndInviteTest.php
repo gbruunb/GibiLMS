@@ -5,6 +5,7 @@ use App\Modules\Courses\Enums\EnrollmentRole;
 use App\Modules\Courses\Models\Course;
 use App\Modules\Courses\Models\Enrollment;
 use App\Modules\Courses\Models\Invitation;
+use App\Modules\Courses\Support\SectionRoles;
 use App\Modules\Integrations\Contracts\EmailSender;
 use App\Support\Tenancy\Tenancy;
 use Tests\Support\Classroom;
@@ -88,12 +89,25 @@ test('expired invitations are refused', function () {
     $this->actingAs(User::factory()->create())->post(route('invite.accept', ['token' => 'expired-token']))->assertSessionHasErrors('token');
 });
 
-test('instructors can create courses, students cannot', function () {
+test('anyone in the institution can create a course and teach it, while still studying elsewhere', function () {
     $class = Classroom::make();
     $payload = ['code' => 'CS200', 'title' => 'Data Structures', 'section_name' => 'Sec 1'];
 
-    $this->actingAs($class->student)->post($class->url('courses'), $payload)->assertForbidden();
-    $this->actingAs($class->instructor)->post($class->url('courses'), $payload)->assertRedirect();
+    $this->actingAs($class->student)->get($class->url('courses'))->assertInertia(fn ($p) => $p->where('canCreate', true));
+    $this->post($class->url('courses'), $payload)->assertRedirect();
 
-    expect(Tenancy::run($class->institution, fn () => Course::query()->where('code', 'CS200')->exists()))->toBeTrue();
+    $roles = app(SectionRoles::class);
+    Tenancy::run($class->institution, function () use ($class, $roles) {
+        $course = Course::query()->where('code', 'CS200')->sole();
+        $section = $course->sections()->sole();
+
+        expect($course->owner_id)->toBe($class->student->id)
+            ->and($roles->role($class->student, $section->id))->toBe(EnrollmentRole::Instructor)
+            // Same person, still a student in the class they joined before.
+            ->and($roles->role($class->student, $class->section->id))->toBe(EnrollmentRole::Student);
+    });
+
+    // Someone from another institution cannot create a course here.
+    $outsider = Classroom::make();
+    $this->actingAs($outsider->instructor)->post($class->url('courses'), ['code' => 'X1', 'title' => 'X', 'section_name' => 'A'])->assertNotFound();
 });

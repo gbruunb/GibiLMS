@@ -7,6 +7,7 @@ use App\Modules\Assignments\Models\Assignment;
 use App\Modules\Assignments\Models\Material;
 use App\Modules\Assignments\Support\VisibleAssignments;
 use App\Support\Tenancy\TenantDB;
+use Illuminate\Database\Query\Builder;
 
 /**
  * SRCH-1: assignments, materials, announcements and file names across every
@@ -30,7 +31,7 @@ final class SearchQuery
             ->join('courses as c', 'c.id', '=', 's.course_id')
             ->join('institutions as i', 'i.id', '=', 'e.institution_id')
             ->where('e.user_id', $user->id)->where('e.status', 'active')
-            ->get(['e.section_id', 'e.role', 's.course_id', 'c.code', 'c.title as course_title', 'i.slug', 'i.name as institution']);
+            ->get(['e.section_id', 'e.role', 's.course_id', 's.name as section_name', 'c.code', 'c.title as course_title', 'i.slug', 'i.name as institution']);
 
         $sectionIds = $sections->pluck('section_id')->all();
         $staffSectionIds = $sections->whereIn('role', ['instructor', 'ta'])->pluck('section_id')->all();
@@ -51,6 +52,8 @@ final class SearchQuery
                 'title' => $r->title,
                 'type' => $r->type,
                 ...$this->context($bySection->get($r->section_id)),
+                // A teacher of two sections gets one row per section: name it.
+                'section' => (string) ($bySection->get($r->section_id)->section_name ?? ''),
                 'dueAt' => $r->due_at,
                 'url' => route('assignments.show', ['institution' => $bySection->get($r->section_id)->slug, 'assignmentSection' => $r->id]),
             ])->values()->all();
@@ -59,6 +62,7 @@ final class SearchQuery
             ->whereIn('m.course_id', $courseIds)
             // Drafts stay off search; the staff find them on the course page.
             ->whereNotNull('m.published_at')
+            ->where(fn ($q) => $this->materialForSections($q, $sectionIds, $staffCourseIds))
             ->where(fn ($q) => $q->where('m.title', 'ilike', $like)->orWhere('m.body', 'ilike', $like))
             ->limit(self::LIMIT)->get(['m.id', 'm.course_id', 'm.title'])
             ->map(fn ($r) => [
@@ -77,6 +81,7 @@ final class SearchQuery
                 'id' => (int) $r->id,
                 'title' => mb_strimwidth((string) $r->body, 0, 120, '...'),
                 ...$this->context($bySection->get($r->section_id)),
+                'section' => (string) ($bySection->get($r->section_id)->section_name ?? ''),
                 'at' => $r->created_at,
                 'url' => route('sections.show', ['institution' => $bySection->get($r->section_id)->slug, 'section' => $r->section_id]),
             ])->values()->all();
@@ -107,6 +112,7 @@ final class SearchQuery
             })
             ->whereIn('m.course_id', $courseIds)
             ->whereNotNull('m.published_at')
+            ->where(fn ($q) => $this->materialForSections($q, $sectionIds, $staffCourseIds))
             ->where('f.original_name', 'ilike', $like)
             ->limit(self::LIMIT)->get(['f.id', 'f.original_name', 'm.course_id', 'f.size'])
             ->map(fn ($r) => [
@@ -120,6 +126,22 @@ final class SearchQuery
         $files = collect([...$files, ...$materialFiles])->unique('id')->take(self::LIMIT)->values()->all();
 
         return compact('assignments', 'materials', 'announcements', 'files');
+    }
+
+    /**
+     * A material meant for every section, for one of the user's sections, or
+     * in a course the user teaches.
+     *
+     * @param  array<mixed>  $sectionIds
+     * @param  array<int>  $staffCourseIds
+     */
+    private function materialForSections(Builder $query, array $sectionIds, array $staffCourseIds): void
+    {
+        $query->whereNull('m.section_ids')->orWhereIn('m.course_id', $staffCourseIds);
+
+        foreach ($sectionIds as $id) {
+            $query->orWhereJsonContains('m.section_ids', (int) $id);
+        }
     }
 
     /**
