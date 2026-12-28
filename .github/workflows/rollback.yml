@@ -1,6 +1,6 @@
 name: rollback
 
-# Puts an earlier image back: gh workflow run rollback.yml -f sha=<old sha> -f environment=staging
+# Puts an earlier image back on production: gh workflow run rollback.yml -f sha=<old sha>
 # The image is still in GHCR (the 20 newest are kept). If the newer version
 # ran a migration the old code cannot read, roll the database back first
 # (docs/deployment.md, section 8).
@@ -10,14 +10,9 @@ on:
       sha:
         description: Commit sha of the image to put back
         required: true
-      environment:
-        description: staging or production
-        type: choice
-        options: [staging, production]
-        default: staging
 
 concurrency:
-  group: deploy-${{ inputs.environment }}
+  group: deploy-production
   cancel-in-progress: false
 
 permissions:
@@ -27,7 +22,7 @@ jobs:
   rollback:
     runs-on: ubuntu-latest
     environment:
-      name: ${{ inputs.environment }}
+      name: production
       url: ${{ vars.APP_URL }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,10 +45,9 @@ jobs:
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RESULT: ${{ job.status }}
           # Inputs through env, never pasted into the script (script injection).
-          TARGET: ${{ inputs.environment }}
           SHA: ${{ inputs.sha }}
         run: |
-          text="GibiLMS rollback of $TARGET to $SHA: $RESULT $RUN"
+          text="GibiLMS rollback of production to $SHA: $RESULT $RUN"
           echo "### $text" >> "$GITHUB_STEP_SUMMARY"
           if [ -n "$WEBHOOK" ]; then
             jq -n --arg t "$text" '{content: $t, text: $t}' | curl -fsS -o /dev/null -H 'Content-Type: application/json' --data @- "$WEBHOOK"
