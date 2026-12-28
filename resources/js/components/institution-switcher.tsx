@@ -1,5 +1,6 @@
 import { Link, usePage } from '@inertiajs/react';
-import { Building2, Check, ChevronsUpDown } from 'lucide-react';
+import { Check, ChevronsUpDown } from 'lucide-react';
+import AppLogoIcon from '@/components/app-logo-icon';
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -33,10 +34,7 @@ export function InstitutionSwitcher() {
                             className="data-[state=open]:bg-sidebar-accent"
                         >
                             <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-                                <Building2
-                                    aria-hidden="true"
-                                    className="size-[18px]"
-                                />
+                                <AppLogoIcon className="size-5" />
                             </div>
                             <div className="grid min-w-0 flex-1 text-left text-sm leading-normal">
                                 <span className="truncate font-semibold">
