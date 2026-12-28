@@ -4,22 +4,23 @@
 #
 #   DOKPLOY_URL DOKPLOY_TOKEN DOKPLOY_COMPOSE_ID APP_URL IMAGE_TAG scripts/dokploy-deploy.sh
 #
+# Talks to the Dokploy API with curl. The CLI (0.30.7) answers 400 on
+# `deployment all-by-compose`, so it is not used (docs/deployment.md, section 8).
 # The service's environment holds secrets, so it is never printed and goes to
-# the API from a file, not on the command line. Commands checked against
-# @dokploy/cli 0.30.7 (docs/deployment.md, section 8).
+# the API from a file, not on the command line.
 set -euo pipefail
 
 : "${DOKPLOY_URL:?}" "${DOKPLOY_TOKEN:?}" "${DOKPLOY_COMPOSE_ID:?}" "${APP_URL:?}" "${IMAGE_TAG:?}"
 [[ "$IMAGE_TAG" =~ ^[0-9a-f]{7,40}$ ]] || { echo "IMAGE_TAG must be a commit sha" >&2; exit 1; }
 
-cli() { npx -y @dokploy/cli@0.30.7 "$@"; }
+api() { curl -fsS -H "x-api-key: $DOKPLOY_TOKEN" -H 'Content-Type: application/json' "$@"; }
+get() { api "$DOKPLOY_URL/api/$1"; }
+post() { api -o /dev/null -X POST "$DOKPLOY_URL/api/$1" --data @"$2"; }
 tmp="${RUNNER_TEMP:-$(mktemp -d)}"
-
-cli auth --url "$DOKPLOY_URL" --token "$DOKPLOY_TOKEN" >/dev/null
 echo "Deploying $IMAGE_TAG"
 
 # 1. IMAGE_TAG in the service's environment, every other line kept.
-current="$(cli compose one --composeId "$DOKPLOY_COMPOSE_ID" --json | jq -r '.env // ""')"
+current="$(get "compose.one?composeId=$DOKPLOY_COMPOSE_ID" | jq -r '.env // ""')"
 if grep -q '^IMAGE_TAG=' <<<"$current"; then
     # A whole line anchored at its start, which ${var//} cannot do.
     # shellcheck disable=SC2001
@@ -28,18 +29,22 @@ else
     updated="${current}"$'\n'"IMAGE_TAG=$IMAGE_TAG"
 fi
 jq -n --arg id "$DOKPLOY_COMPOSE_ID" --arg env "$updated" '{composeId: $id, env: $env}' >"$tmp/env.json"
-curl -fsS -o /dev/null -X POST "$DOKPLOY_URL/api/compose.saveEnvironment" \
-    -H "x-api-key: $DOKPLOY_TOKEN" -H 'Content-Type: application/json' --data @"$tmp/env.json"
+post compose.saveEnvironment "$tmp/env.json"
 rm -f "$tmp/env.json"
 
-# 2. Deploy, then follow the newest deployment until Dokploy finishes it.
-cli compose deploy --composeId "$DOKPLOY_COMPOSE_ID" --title "Deploy $IMAGE_TAG" >/dev/null
-sleep 10
+# 2. Deploy, then follow the deployment this run started (not an older one
+#    that is already done) until Dokploy finishes it.
+latest() { get "deployment.allByCompose?composeId=$DOKPLOY_COMPOSE_ID" | jq -r "sort_by(.createdAt) | last | .$1 // \"\""; }
+before="$(latest deploymentId)"
+jq -n --arg id "$DOKPLOY_COMPOSE_ID" --arg t "Deploy $IMAGE_TAG" '{composeId: $id, title: $t}' >"$tmp/deploy.json"
+post compose.deploy "$tmp/deploy.json"
+status=""
 for _ in $(seq 1 60); do
-    status="$(cli deployment all-by-compose --composeId "$DOKPLOY_COMPOSE_ID" --json | jq -r 'sort_by(.createdAt) | last | .status')"
+    sleep 10
+    [[ "$(latest deploymentId)" == "$before" ]] && continue
+    status="$(latest status)"
     [[ "$status" == "done" ]] && break
     [[ "$status" == "error" ]] && { echo "Dokploy reports the deployment failed; see its log in Dokploy." >&2; exit 1; }
-    sleep 10
 done
 [[ "$status" == "done" ]] || { echo "The deployment did not finish within 10 minutes." >&2; exit 1; }
 
