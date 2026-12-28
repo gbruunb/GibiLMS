@@ -11,6 +11,7 @@ import {
     TriangleAlert,
 } from 'lucide-react';
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import InputError from '@/components/input-error';
 import { ModuleAndCategory } from '@/components/lms/module-category-fields';
 import {
@@ -22,7 +23,11 @@ import type { SectionTarget } from '@/components/lms/publication-targets';
 import { PageBody, PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ChoiceMark } from '@/components/lms/choice-mark';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Label } from '@/components/ui/label';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { Field } from '@/components/ui-kit/field';
 import {
     Dialog,
     DialogContent,
@@ -31,7 +36,6 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import {
     Select,
     SelectContent,
@@ -42,7 +46,9 @@ import {
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { formatPoints } from '@/lib/format';
+import { ask } from '@/lib/ask';
 import { useT } from '@/lib/i18n';
+import { notifyFirstError } from '@/lib/notify';
 import { useInstitutionPath } from '@/lib/institution';
 
 type QuestionType =
@@ -130,9 +136,14 @@ export default function QuizEdit({
         }));
 
         if (quiz) {
-            form.put(path(`quizzes/${quiz.id}`), { preserveScroll: true });
+            form.put(path(`quizzes/${quiz.id}`), {
+                preserveScroll: true,
+                onError: notifyFirstError,
+            });
         } else {
-            form.post(path(`courses/${course.id}/quizzes`));
+            form.post(path(`courses/${course.id}/quizzes`), {
+                onError: notifyFirstError,
+            });
         }
     };
 
@@ -148,7 +159,21 @@ export default function QuizEdit({
             <PageBody>
                 <PageHeader
                     title={quiz ? quiz.title : t('New quiz')}
-                    description={`${course.code} ${course.title}${quiz ? ` · ${t('Total :points points', { points: formatPoints(quiz.maxPoints) })}` : ''}`}
+                    eyebrow={
+                        <>
+                            <Badge className="tabular">{course.code}</Badge>
+                            <span className="truncate">{course.title}</span>
+                        </>
+                    }
+                    meta={
+                        quiz && (
+                            <Badge variant="outline" className="tabular">
+                                {t('Total :points points', {
+                                    points: formatPoints(quiz.maxPoints),
+                                })}
+                            </Badge>
+                        )
+                    }
                     back={{
                         href: path(`courses/${course.id}`),
                         label: course.title,
@@ -165,16 +190,18 @@ export default function QuizEdit({
                                         ? t('Back to editing')
                                         : t('Preview as a student')}
                                 </Button>
-                                {settings.revealMode === 'manual' &&
+                                {settings.revealMode !== 'after_submit' &&
                                     !settings.revealedAt && (
                                         <Button
                                             variant="outline"
-                                            onClick={() =>
-                                                window.confirm(
-                                                    t(
+                                            onClick={async () =>
+                                                (await ask({
+                                                    message: t(
                                                         'Show the answer key to students who have submitted?',
                                                     ),
-                                                ) &&
+                                                    confirmLabel:
+                                                        t('Reveal answers'),
+                                                })) &&
                                                 router.post(
                                                     path(
                                                         `quizzes/${quiz.id}/reveal`,
@@ -191,12 +218,13 @@ export default function QuizEdit({
                                 {quiz.started && (
                                     <Button
                                         variant="outline"
-                                        onClick={() =>
-                                            window.confirm(
-                                                t(
+                                        onClick={async () =>
+                                            (await ask({
+                                                message: t(
                                                     'Re-mark every submitted attempt against the current questions? Earlier scores are kept in the history.',
                                                 ),
-                                            ) &&
+                                                confirmLabel: t('Regrade'),
+                                            })) &&
                                             router.post(
                                                 path(
                                                     `quizzes/${quiz.id}/regrade`,
@@ -244,13 +272,16 @@ export default function QuizEdit({
                             />
                         )}
 
-                        <form onSubmit={save} className="space-y-10">
-                            <section className="max-w-2xl space-y-5">
+                        <form onSubmit={save} className="space-y-6">
+                            <section className="max-w-3xl space-y-5 rounded-xl border bg-card p-5 shadow-xs sm:p-6">
                                 <h2 className="text-lg font-semibold">
                                     {t('Settings')}
                                 </h2>
-                                <div className="grid gap-2">
-                                    <Label htmlFor="title">{t('Title')}</Label>
+                                <Field
+                                    label={t('Title')}
+                                    htmlFor="title"
+                                    error={form.errors.title}
+                                >
                                     <Input
                                         id="title"
                                         value={form.data.title}
@@ -262,12 +293,11 @@ export default function QuizEdit({
                                         }
                                         required
                                     />
-                                    <InputError message={form.errors.title} />
-                                </div>
-                                <div className="grid gap-2">
-                                    <Label htmlFor="instructions">
-                                        {t('Instructions')}
-                                    </Label>
+                                </Field>
+                                <Field
+                                    label={t('Instructions')}
+                                    htmlFor="instructions"
+                                >
                                     <Textarea
                                         id="instructions"
                                         rows={4}
@@ -279,17 +309,18 @@ export default function QuizEdit({
                                             )
                                         }
                                     />
-                                </div>
+                                </Field>
                                 <div className="grid gap-5 sm:grid-cols-2">
                                     <ModuleAndCategory
                                         form={form}
                                         modules={modules}
                                         categories={categories}
                                     />
-                                    <div className="grid gap-2">
-                                        <Label htmlFor="time">
-                                            {t('Time limit (minutes)')}
-                                        </Label>
+                                    <Field
+                                        label={t('Time limit (minutes)')}
+                                        htmlFor="time"
+                                        error={form.errors.time_limit_minutes}
+                                    >
                                         <Input
                                             id="time"
                                             type="number"
@@ -303,16 +334,11 @@ export default function QuizEdit({
                                                 )
                                             }
                                         />
-                                        <InputError
-                                            message={
-                                                form.errors.time_limit_minutes
-                                            }
-                                        />
-                                    </div>
-                                    <div className="grid gap-2">
-                                        <Label htmlFor="attempts">
-                                            {t('Attempts allowed')}
-                                        </Label>
+                                    </Field>
+                                    <Field
+                                        label={t('Attempts allowed')}
+                                        htmlFor="attempts"
+                                    >
                                         <Input
                                             id="attempts"
                                             type="number"
@@ -326,7 +352,7 @@ export default function QuizEdit({
                                                 )
                                             }
                                         />
-                                    </div>
+                                    </Field>
                                 </div>
                                 <div className="space-y-3">
                                     <label className="flex items-center gap-3">
@@ -356,10 +382,10 @@ export default function QuizEdit({
                                         {t('Shuffle choices')}
                                     </label>
                                 </div>
-                                <div className="grid gap-2">
-                                    <Label htmlFor="reveal">
-                                        {t('Show the answer key')}
-                                    </Label>
+                                <Field
+                                    label={t('Show the answer key')}
+                                    htmlFor="reveal"
+                                >
                                     <Select
                                         value={form.data.reveal_mode}
                                         onValueChange={(v) =>
@@ -384,12 +410,20 @@ export default function QuizEdit({
                                             ))}
                                         </SelectContent>
                                     </Select>
+                                    {form.data.reveal_mode ===
+                                        'after_close' && (
+                                        <p className="text-sm text-muted-foreground">
+                                            {t(
+                                                'Uses the closing time of each section. Without one, press Reveal answers yourself.',
+                                            )}
+                                        </p>
+                                    )}
                                     <p className="text-sm text-muted-foreground">
                                         {t(
                                             'Scores reach students when you release grades, like any assignment.',
                                         )}
                                     </p>
-                                </div>
+                                </Field>
                             </section>
 
                             <PublicationTargets
@@ -399,9 +433,17 @@ export default function QuizEdit({
                                     form.setData('targets', targets)
                                 }
                                 errors={errors}
+                                onReverted={(next) => {
+                                    const targets = initialTargets(next, false);
+                                    form.setDefaults('targets', targets);
+                                    form.setData('targets', targets);
+                                }}
                             />
 
-                            <Button type="submit" disabled={form.processing}>
+                            <Button
+                                type="submit"
+                                disabled={form.processing || !form.isDirty}
+                            >
                                 <Save aria-hidden="true" />
                                 {quiz
                                     ? t('Save settings')
@@ -452,7 +494,7 @@ function QuestionList({
                     {t('No questions yet. Add the first one.')}
                 </p>
             ) : (
-                <ol className="divide-y rounded-lg border bg-card">
+                <ol className="divide-y overflow-hidden rounded-xl border bg-card shadow-xs">
                     {questions.map((q, i) => (
                         <li
                             key={q.id}
@@ -493,10 +535,12 @@ function QuestionList({
                                 aria-label={t('Delete question :n', {
                                     n: i + 1,
                                 })}
-                                onClick={() =>
-                                    window.confirm(
-                                        t('Delete this question?'),
-                                    ) &&
+                                onClick={async () =>
+                                    (await ask({
+                                        message: t('Delete this question?'),
+                                        confirmLabel: t('Delete'),
+                                        destructive: true,
+                                    })) &&
                                     router.delete(
                                         path(
                                             `quizzes/${quizId}/questions/${q.id}`,
@@ -541,11 +585,13 @@ function QuestionDialog({
         prompt: question?.prompt ?? '',
         points: question?.points ? String(Number(question.points)) : '1',
         options: question?.options.map((o) => ({
+            // Same choice in the next version, so a regrade finds the answers.
+            id: o.id as number | null,
             label: o.label,
             is_correct: o.isCorrect ?? false,
         })) ?? [
-            { label: '', is_correct: true },
-            { label: '', is_correct: false },
+            { id: null, label: '', is_correct: true },
+            { id: null, label: '', is_correct: false },
         ],
         accepted_answers: question?.acceptedAnswers?.length
             ? question.acceptedAnswers
@@ -609,8 +655,7 @@ function QuestionDialog({
                 </DialogHeader>
                 <div className="space-y-4">
                     <div className="grid gap-4 sm:grid-cols-[1fr_8rem]">
-                        <div className="grid gap-2">
-                            <Label htmlFor="q-type">{t('Type')}</Label>
+                        <Field label={t('Type')} htmlFor="q-type">
                             <Select
                                 value={form.data.type}
                                 onValueChange={(v) =>
@@ -630,9 +675,8 @@ function QuestionDialog({
                                     )}
                                 </SelectContent>
                             </Select>
-                        </div>
-                        <div className="grid gap-2">
-                            <Label htmlFor="q-points">{t('Points')}</Label>
+                        </Field>
+                        <Field label={t('Points')} htmlFor="q-points">
                             <Input
                                 id="q-points"
                                 type="number"
@@ -643,10 +687,13 @@ function QuestionDialog({
                                     form.setData('points', e.target.value)
                                 }
                             />
-                        </div>
+                        </Field>
                     </div>
-                    <div className="grid gap-2">
-                        <Label htmlFor="q-prompt">{t('Question')}</Label>
+                    <Field
+                        label={t('Question')}
+                        htmlFor="q-prompt"
+                        error={form.errors.prompt}
+                    >
                         <Textarea
                             id="q-prompt"
                             rows={3}
@@ -655,8 +702,7 @@ function QuestionDialog({
                                 form.setData('prompt', e.target.value)
                             }
                         />
-                        <InputError message={form.errors.prompt} />
-                    </div>
+                    </Field>
 
                     {hasChoices && (
                         <fieldset className="space-y-2">
@@ -665,58 +711,79 @@ function QuestionDialog({
                                     ? t('Choices (mark the one correct answer)')
                                     : t('Choices (mark every correct answer)')}
                             </legend>
-                            {form.data.options.map((o, i) => (
-                                <div
-                                    key={i}
-                                    className="flex items-center gap-2"
-                                >
-                                    <Checkbox
-                                        aria-label={t('Correct')}
-                                        checked={o.is_correct}
-                                        onCheckedChange={(v) =>
-                                            setOption(i, {
-                                                is_correct: v === true,
-                                            })
-                                        }
-                                    />
-                                    <Input
-                                        aria-label={t('Choice :n', {
-                                            n: i + 1,
-                                        })}
-                                        value={o.label}
-                                        onChange={(e) =>
-                                            setOption(i, {
-                                                label: e.target.value,
-                                            })
-                                        }
-                                    />
-                                    <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        aria-label={t('Remove choice')}
-                                        onClick={() =>
-                                            form.setData(
-                                                'options',
-                                                form.data.options.filter(
-                                                    (_, j) => j !== i,
-                                                ),
-                                            )
-                                        }
+                            <ChoiceGroup
+                                single={form.data.type === 'single_choice'}
+                                value={form.data.options.findIndex(
+                                    (o) => o.is_correct,
+                                )}
+                                onPick={(i) =>
+                                    setOption(i, { is_correct: true })
+                                }
+                            >
+                                {form.data.options.map((o, i) => (
+                                    <div
+                                        key={i}
+                                        className="flex items-center gap-2"
                                     >
-                                        <Trash2
-                                            aria-hidden="true"
-                                            className="size-4"
+                                        {form.data.type === 'single_choice' ? (
+                                            <RadioGroupItem
+                                                value={String(i)}
+                                                aria-label={t('Correct')}
+                                            />
+                                        ) : (
+                                            <Checkbox
+                                                aria-label={t('Correct')}
+                                                checked={o.is_correct}
+                                                onCheckedChange={(v) =>
+                                                    setOption(i, {
+                                                        is_correct: v === true,
+                                                    })
+                                                }
+                                            />
+                                        )}
+                                        <Input
+                                            aria-label={t('Choice :n', {
+                                                n: i + 1,
+                                            })}
+                                            value={o.label}
+                                            onChange={(e) =>
+                                                setOption(i, {
+                                                    label: e.target.value,
+                                                })
+                                            }
                                         />
-                                    </Button>
-                                </div>
-                            ))}
+                                        <Button
+                                            variant="ghost"
+                                            size="icon"
+                                            aria-label={t('Remove choice')}
+                                            onClick={() =>
+                                                form.setData(
+                                                    'options',
+                                                    form.data.options.filter(
+                                                        (_, j) => j !== i,
+                                                    ),
+                                                )
+                                            }
+                                        >
+                                            <Trash2
+                                                aria-hidden="true"
+                                                className="size-4"
+                                            />
+                                        </Button>
+                                    </div>
+                                ))}
+                            </ChoiceGroup>
                             <Button
                                 variant="ghost"
                                 size="sm"
                                 onClick={() =>
                                     form.setData('options', [
                                         ...form.data.options,
-                                        { label: '', is_correct: false },
+                                        {
+                                            id: null,
+                                            label: '',
+                                            is_correct: false,
+                                        },
                                     ])
                                 }
                             >
@@ -731,30 +798,39 @@ function QuestionDialog({
                             <legend className="mb-1 text-sm font-medium">
                                 {t('Correct answer')}
                             </legend>
-                            {[true, false].map((value) => (
-                                <label
-                                    key={String(value)}
-                                    className="flex items-center gap-2"
-                                >
-                                    <input
-                                        type="radio"
-                                        name="tf"
-                                        checked={
-                                            (form.data.options[0]?.is_correct ??
-                                                true) === value
-                                        }
-                                        onChange={() =>
-                                            form.setData('options', [
-                                                {
-                                                    label: 'True',
-                                                    is_correct: value,
-                                                },
-                                            ])
-                                        }
-                                    />
-                                    {value ? t('True') : t('False')}
-                                </label>
-                            ))}
+                            <RadioGroup
+                                value={String(
+                                    form.data.options[0]?.is_correct ?? true,
+                                )}
+                                onValueChange={(v) =>
+                                    form.setData('options', [
+                                        {
+                                            id: null,
+                                            label: 'True',
+                                            is_correct: v === 'true',
+                                        },
+                                    ])
+                                }
+                                aria-label={t('Correct answer')}
+                            >
+                                {[true, false].map((value) => (
+                                    <div
+                                        key={String(value)}
+                                        className="flex items-center gap-2"
+                                    >
+                                        <RadioGroupItem
+                                            value={String(value)}
+                                            id={`tf-${String(value)}`}
+                                        />
+                                        <Label
+                                            htmlFor={`tf-${String(value)}`}
+                                            className="font-normal"
+                                        >
+                                            {value ? t('True') : t('False')}
+                                        </Label>
+                                    </div>
+                                ))}
+                            </RadioGroup>
                         </fieldset>
                     )}
 
@@ -815,7 +891,10 @@ function QuestionDialog({
                     <Button variant="outline" onClick={onClose}>
                         {t('Cancel')}
                     </Button>
-                    <Button onClick={submit} disabled={form.processing}>
+                    <Button
+                        onClick={submit}
+                        disabled={form.processing || !form.isDirty}
+                    >
                         <Check aria-hidden="true" />
                         {t('Save question')}
                     </Button>
@@ -832,7 +911,10 @@ function Preview({ questions }: { questions: Question[] }) {
     return (
         <ol className="max-w-3xl space-y-4">
             {questions.map((q, i) => (
-                <li key={q.id} className="rounded-lg border bg-card p-5">
+                <li
+                    key={q.id}
+                    className="rounded-xl border bg-card p-5 shadow-xs"
+                >
                     <div className="flex justify-between gap-4">
                         <p className="font-medium">
                             <span className="tabular mr-2 text-muted-foreground">
@@ -855,7 +937,9 @@ function Preview({ questions }: { questions: Question[] }) {
                                     key={o.id}
                                     className="flex items-center gap-2"
                                 >
-                                    <span className="size-4 rounded-full border" />
+                                    <ChoiceMark
+                                        multiple={q.type === 'multiple_choice'}
+                                    />
                                     {o.label}
                                 </li>
                             ))}
@@ -866,5 +950,32 @@ function Preview({ questions }: { questions: Question[] }) {
                 </li>
             ))}
         </ol>
+    );
+}
+
+/** One correct answer: a radio group. Several: plain rows of checkboxes. */
+function ChoiceGroup({
+    single,
+    value,
+    onPick,
+    children,
+}: {
+    single: boolean;
+    value: number;
+    onPick: (index: number) => void;
+    children: ReactNode;
+}) {
+    if (!single) {
+        return <div className="space-y-2">{children}</div>;
+    }
+
+    return (
+        <RadioGroup
+            value={value >= 0 ? String(value) : ''}
+            onValueChange={(v) => onPick(Number(v))}
+            className="gap-2"
+        >
+            {children}
+        </RadioGroup>
     );
 }

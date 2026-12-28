@@ -1,4 +1,6 @@
 import { Form } from '@inertiajs/react';
+import { useT } from '@/lib/i18n';
+import { refocusInput, submitOwnForm } from '@/lib/submit-own-form';
 import { REGEXP_ONLY_DIGITS } from 'input-otp';
 import { Check, Copy, ScanLine } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -62,6 +64,7 @@ function TwoFactorSetupStep({
     onNextStep: () => void;
     errors: string[];
 }) {
+    const t = useT();
     const { resolvedAppearance } = useAppearance();
     const [copiedText, copy] = useClipboard();
     const IconComponent = copiedText === manualSetupKey ? Check : Copy;
@@ -104,7 +107,7 @@ function TwoFactorSetupStep({
                     <div className="relative flex w-full items-center justify-center">
                         <div className="absolute inset-0 top-1/2 h-px w-full bg-border" />
                         <span className="relative bg-card px-2 py-1">
-                            or, enter the code manually
+                            {t('or type this key')}
                         </span>
                     </div>
 
@@ -124,7 +127,8 @@ function TwoFactorSetupStep({
                                     />
                                     <button
                                         onClick={() => copy(manualSetupKey)}
-                                        className="border-l border-border px-3 hover:bg-muted"
+                                        aria-label={t('Copy')}
+                                        className="border-l px-3 transition-colors hover:bg-secondary active:bg-border"
                                     >
                                         <IconComponent className="w-4" />
                                     </button>
@@ -145,6 +149,7 @@ function TwoFactorVerificationStep({
     onClose: () => void;
     onBack: () => void;
 }) {
+    const t = useT();
     const [code, setCode] = useState<string>('');
     const pinInputContainerRef = useRef<HTMLDivElement>(null);
 
@@ -158,6 +163,11 @@ function TwoFactorVerificationStep({
         <Form
             {...confirm.form()}
             onSuccess={() => onClose()}
+            // The 6 boxes hold their own value: empty them for the next try.
+            onError={() => {
+                setCode('');
+                refocusInput('otp');
+            }}
             resetOnError
             resetOnSuccess
         >
@@ -178,7 +188,10 @@ function TwoFactorVerificationStep({
                                 id="otp"
                                 name="code"
                                 maxLength={OTP_MAX_LENGTH}
+                                value={code}
                                 onChange={setCode}
+                                // All 6 digits in: confirm without pressing the button.
+                                onComplete={() => submitOwnForm('otp')}
                                 disabled={processing}
                                 pattern={REGEXP_ONLY_DIGITS}
                                 autoFocus
@@ -210,7 +223,7 @@ function TwoFactorVerificationStep({
                                 onClick={onBack}
                                 disabled={processing}
                             >
-                                Back
+                                {t('Back')}
                             </Button>
                             <Button
                                 type="submit"
@@ -219,7 +232,7 @@ function TwoFactorVerificationStep({
                                     processing || code.length < OTP_MAX_LENGTH
                                 }
                             >
-                                Confirm
+                                {t('Confirm')}
                             </Button>
                         </div>
                     </div>
@@ -252,6 +265,7 @@ export default function TwoFactorSetupModal({
     fetchSetupData,
     errors,
 }: Props) {
+    const t = useT();
     const [showVerificationStep, setShowVerificationStep] =
         useState<boolean>(false);
 
@@ -260,31 +274,34 @@ export default function TwoFactorSetupModal({
         description: string;
         buttonText: string;
     }>(() => {
-        if (twoFactorEnabled) {
+        // The code step keeps its title until the dialog has closed: a
+        // confirmed code turns twoFactorEnabled on while it is still open.
+        if (showVerificationStep) {
             return {
-                title: 'Two-factor authentication enabled',
-                description:
-                    'Two-factor authentication is now enabled. Scan the QR code or enter the setup key in your authenticator app.',
-                buttonText: 'Close',
+                title: t('Enter the 6-digit code'),
+                description: t('Type the code your app shows for GibiLMS.'),
+                buttonText: t('Continue'),
             };
         }
 
-        if (showVerificationStep) {
+        if (twoFactorEnabled) {
             return {
-                title: 'Verify authentication code',
-                description:
-                    'Enter the 6-digit code from your authenticator app',
-                buttonText: 'Continue',
+                title: t('Two-factor sign-in is on'),
+                description: t(
+                    'From now on, enter the code from your app after your password.',
+                ),
+                buttonText: t('Close'),
             };
         }
 
         return {
-            title: 'Enable two-factor authentication',
-            description:
-                'To finish enabling two-factor authentication, scan the QR code or enter the setup key in your authenticator app',
-            buttonText: 'Continue',
+            title: t('Turn on two-factor sign-in'),
+            description: t(
+                'Scan the QR code with Google Authenticator or a similar app, or type the key below.',
+            ),
+            buttonText: t('Continue'),
         };
-    }, [twoFactorEnabled, showVerificationStep]);
+    }, [twoFactorEnabled, showVerificationStep, t]);
 
     const resetModalState = useCallback(() => {
         if (twoFactorEnabled) {
@@ -295,8 +312,10 @@ export default function TwoFactorSetupModal({
     }, [clearSetupData, twoFactorEnabled]);
 
     const handleClose = useCallback(() => {
-        resetModalState();
         onClose();
+        // Back to the QR step only after the 200 ms close animation, so it
+        // does not flash while the dialog fades out.
+        setTimeout(resetModalState, 250);
     }, [onClose, resetModalState]);
 
     const handleModalNextStep = useCallback(() => {

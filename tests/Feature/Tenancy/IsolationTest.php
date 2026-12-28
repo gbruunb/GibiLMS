@@ -1,11 +1,13 @@
 <?php
 
 use App\Models\User;
+use App\Modules\Assignments\Models\Material;
 use App\Modules\Courses\Enums\EnrollmentRole;
 use App\Modules\Courses\Models\Announcement;
+use App\Modules\Courses\Models\Comment;
 use App\Modules\Courses\Models\CourseModule;
 use App\Modules\Courses\Models\Enrollment;
-use App\Modules\Integrations\Models\DriveCopy;
+use App\Modules\Courses\Models\Invitation;
 use App\Modules\Integrations\Models\File;
 use App\Modules\Quizzes\Models\QuizAnswer;
 use App\Modules\Quizzes\Models\QuizAttempt;
@@ -38,7 +40,11 @@ function fixturesFor(Classroom $class): array
         $question = QuizQuestion::query()->create(['assignment_id' => $class->assignment->id, 'question_key' => (string) Str::uuid(), 'type' => 'essay', 'prompt' => 'Q', 'points' => 1]);
         $answer = QuizAnswer::query()->create(['attempt_id' => $attempt->id, 'question_id' => $question->id, 'saved_at' => now()]);
         $announcement = Announcement::query()->create(['section_id' => $class->section->id, 'author_id' => $class->instructor->id, 'kind' => 'announcement', 'body' => 'Hello']);
+        $reply = Comment::query()->create(['commentable_type' => $announcement->getMorphClass(), 'commentable_id' => $announcement->id, 'author_id' => $class->student->id, 'visibility' => 'public', 'body' => 'Hi']);
+        $material = Material::query()->create(['course_id' => $class->course->id, 'title' => 'Notes', 'position' => 0, 'published_at' => now()]);
         $version = SubmissionVersion::query()->create(['submission_id' => $class->submission->id, 'number' => 1, 'submitted_at' => now(), 'receipt_code' => 'GL-'.strtoupper(uniqid())]);
+
+        $invitation = Invitation::query()->create(['section_id' => $class->section->id, 'email' => 'x@example.com', 'role' => 'ta', 'token_hash' => hash('sha256', uniqid()), 'expires_at' => now()->addDay()]);
 
         return [
             'institution' => $class->institution->slug,
@@ -56,7 +62,9 @@ function fixturesFor(Classroom $class): array
             'answer' => $answer->id,
             'user' => $class->student->id,
             'announcement' => $announcement->id,
-            'copy' => DriveCopy::query()->create(['assignment_section_id' => $class->assignmentSection->id, 'template_file_id' => $file->id, 'user_id' => $class->student->id, 'status' => 'ready', 'drive_file_id' => 'x'])->id,
+            'comment' => $reply->id,
+            'material' => $material->id,
+            'invitation' => $invitation->id,
         ];
     });
 }

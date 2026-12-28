@@ -1,25 +1,20 @@
-import { Head, router, usePage } from '@inertiajs/react';
-import { HardDrive, Link2, Unlink } from 'lucide-react';
+import { Head, router } from '@inertiajs/react';
+import { CircleUserRound, Info, Link2, Unlink } from 'lucide-react';
 import Heading from '@/components/heading';
-import InputError from '@/components/input-error';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { formatDateTime } from '@/lib/datetime';
+import { ask } from '@/lib/ask';
 import { useT } from '@/lib/i18n';
 
 type Props = {
-    account: {
-        email: string;
-        drive: boolean;
-        revoked: boolean;
-        connectedAt: string | null;
-    } | null;
+    account: { email: string } | null;
     configured: boolean;
     hasPassword: boolean;
 };
 
 /**
- * Google sign-in and Drive, each with its own consent (spec). Shows exactly
- * which Google account is in use (P5).
+ * Google sign-in. Shows exactly which Google account is connected (P5).
  */
 export default function GoogleSettings({
     account,
@@ -27,113 +22,94 @@ export default function GoogleSettings({
     hasPassword,
 }: Props) {
     const t = useT();
-    const { errors } = usePage().props as { errors?: Record<string, string> };
 
     return (
         <>
             <Head title={t('Google account')} />
-            <div className="space-y-8">
-                <Heading
-                    variant="small"
-                    title={t('Google account')}
-                    description={t(
-                        'Sign in with Google and attach Google Drive files. You can always upload files from your device instead.',
-                    )}
-                />
-                {!configured && (
-                    <p className="rounded-lg bg-muted p-4 text-sm">
-                        {t('Google is not set up on this server yet.')}
-                    </p>
-                )}
-                <InputError message={errors?.google} />
+            <section className="space-y-5">
+                <div className="flex items-start justify-between gap-3">
+                    <Heading
+                        variant="small"
+                        title={t('Google account')}
+                        description={t(
+                            'Sign in with Google instead of typing your password.',
+                        )}
+                    />
+                    <Badge variant={account ? 'success' : 'neutral'} dot>
+                        {account ? t('Connected') : t('Not connected')}
+                    </Badge>
+                </div>
 
-                <section className="space-y-3">
-                    <h3 className="font-medium">{t('Sign-in')}</h3>
-                    {account ? (
-                        <p className="text-sm">
-                            {t('Connected Google account: :email', {
-                                email: account.email,
-                            })}
-                        </p>
-                    ) : (
-                        <p className="text-sm text-muted-foreground">
-                            {t('No Google account is connected.')}
-                        </p>
-                    )}
-                    <div className="flex flex-wrap gap-2">
-                        {!account && configured && (
-                            <Button variant="outline" asChild>
+                {!configured ? (
+                    <Alert>
+                        <Info aria-hidden="true" />
+                        <AlertDescription>
+                            {t('Google is not set up on this server yet.')}
+                        </AlertDescription>
+                    </Alert>
+                ) : (
+                    <div className="flex flex-wrap items-center gap-3 rounded-lg border p-3">
+                        <span className="flex size-10 items-center justify-center rounded-lg bg-secondary">
+                            <CircleUserRound
+                                aria-hidden="true"
+                                className="size-5 text-muted-foreground"
+                            />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                            <p className="truncate font-semibold">
+                                {account
+                                    ? account.email
+                                    : t('No Google account is connected.')}
+                            </p>
+                            {account && (
+                                <p className="text-sm text-muted-foreground">
+                                    {t(
+                                        'Use it on the sign-in page with "Continue with Google".',
+                                    )}
+                                </p>
+                            )}
+                        </div>
+                        {account && !hasPassword ? null : account ? (
+                            <Button
+                                variant="outline"
+                                onClick={async () =>
+                                    (await ask({
+                                        message: t(
+                                            'Disconnect Google? You will sign in with your password or passkey instead.',
+                                        ),
+                                        confirmLabel: t('Disconnect Google'),
+                                        destructive: true,
+                                    })) &&
+                                    router.delete('/settings/google', {
+                                        preserveScroll: true,
+                                    })
+                                }
+                            >
+                                <Unlink aria-hidden="true" />
+                                {t('Disconnect Google')}
+                            </Button>
+                        ) : (
+                            <Button asChild>
                                 <a href="/settings/google/connect">
                                     <Link2 aria-hidden="true" />
                                     {t('Connect Google account')}
                                 </a>
                             </Button>
                         )}
-                        {account && (
-                            <Button
-                                variant="outline"
-                                disabled={!hasPassword}
-                                onClick={() =>
-                                    window.confirm(
-                                        t(
-                                            'Disconnect Google? Snapshots already submitted stay available.',
-                                        ),
-                                    ) && router.delete('/settings/google')
-                                }
-                            >
-                                <Unlink aria-hidden="true" />
-                                {t('Disconnect Google')}
-                            </Button>
-                        )}
                     </div>
-                    {account && !hasPassword && (
-                        <p className="text-sm text-muted-foreground">
-                            {t(
-                                'Set a password or add a passkey first, so you can still sign in without Google.',
-                            )}
-                        </p>
-                    )}
-                </section>
-
-                <section className="space-y-3">
-                    <h3 className="font-medium">{t('Google Drive')}</h3>
-                    <p className="text-sm text-muted-foreground">
+                )}
+                {account && !hasPassword && (
+                    <p className="flex gap-2 text-sm text-muted-foreground">
+                        <Info
+                            aria-hidden="true"
+                            className="mt-0.5 size-4 shrink-0"
+                        />
                         {t(
-                            'GibiLMS can only see files you pick and copies it makes for you (drive.file). It never takes ownership of your files.',
+                            'Set a password or add a passkey first, so you can still sign in without Google.',
                         )}
                     </p>
-                    {account?.drive ? (
-                        <p className="inline-flex items-center gap-2 text-sm">
-                            <HardDrive
-                                aria-hidden="true"
-                                className="size-4 text-status-graded"
-                            />
-                            {t('Drive connected')}
-                            {account.connectedAt
-                                ? ` · ${formatDateTime(account.connectedAt)}`
-                                : ''}
-                        </p>
-                    ) : (
-                        <>
-                            {account?.revoked && (
-                                <p className="text-sm text-status-missing">
-                                    {t(
-                                        'Google access was removed. Connect Google Drive again.',
-                                    )}
-                                </p>
-                            )}
-                            {configured && (
-                                <Button asChild>
-                                    <a href="/settings/google/drive">
-                                        <HardDrive aria-hidden="true" />
-                                        {t('Connect Google Drive')}
-                                    </a>
-                                </Button>
-                            )}
-                        </>
-                    )}
-                </section>
-            </div>
+                )}
+            </section>
         </>
     );
 }

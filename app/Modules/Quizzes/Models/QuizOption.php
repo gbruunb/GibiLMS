@@ -12,11 +12,12 @@ use Illuminate\Database\Eloquent\Model;
  *
  * @property int $id
  * @property int $question_id
+ * @property string $option_key Same choice across versions of the question
  * @property string $label
  * @property bool $is_correct
  * @property int $position
  */
-#[Fillable(['question_id', 'label', 'is_correct', 'position'])]
+#[Fillable(['question_id', 'option_key', 'label', 'is_correct', 'position'])]
 #[Hidden(['is_correct'])]
 class QuizOption extends Model
 {

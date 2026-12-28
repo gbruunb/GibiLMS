@@ -8,7 +8,6 @@ export type User = {
     avatar?: string;
     email_verified_at: string | null;
     google_email: string | null;
-    google_drive: boolean;
     is_platform_admin: boolean;
     locale: 'th' | 'en' | null;
 };

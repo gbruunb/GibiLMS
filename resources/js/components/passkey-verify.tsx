@@ -1,11 +1,12 @@
 import type { UrlMethodPair } from '@inertiajs/core';
 import { router } from '@inertiajs/react';
 import { usePasskeyVerify } from '@laravel/passkeys/react';
-import { KeyRound } from 'lucide-react';
-import InputError from '@/components/input-error';
+import { Fingerprint } from 'lucide-react';
+import { useEffect } from 'react';
 import { Button } from '@/components/ui/button';
-import { Separator } from '@/components/ui/separator';
 import { Spinner } from '@/components/ui/spinner';
+import { notify } from '@/lib/notify';
+import { useT } from '@/lib/i18n';
 
 type Props = {
     routes?: {
@@ -14,15 +15,17 @@ type Props = {
     };
     label?: string;
     loadingLabel?: string;
-    separator?: string;
+    /** Replaces the default: going to the address the server sends back. */
+    onSuccess?: () => void;
 };
 
 export default function PasskeyVerify({
     routes,
     label,
     loadingLabel,
-    separator,
+    onSuccess,
 }: Props = {}) {
+    const t = useT();
     const { verify, isLoading, error, isSupported } = usePasskeyVerify({
         ...(routes && {
             routes: {
@@ -31,44 +34,38 @@ export default function PasskeyVerify({
             },
         }),
         onSuccess: (response) => {
-            router.visit(response.redirect ?? '/dashboard');
+            if (onSuccess) {
+                onSuccess();
+            } else {
+                router.visit(response.redirect ?? '/');
+            }
         },
     });
+
+    // Not tied to a field: shown as a toast.
+    useEffect(() => {
+        if (error) {
+            notify.error(error);
+        }
+    }, [error]);
 
     if (!isSupported) {
         return null;
     }
 
     return (
-        <>
-            <div className="grid gap-2">
-                <Button
-                    type="button"
-                    variant="outline"
-                    className="w-full"
-                    onClick={verify}
-                    disabled={isLoading}
-                >
-                    {isLoading ? <Spinner /> : <KeyRound className="h-4 w-4" />}
-                    {isLoading
-                        ? (loadingLabel ?? 'Authenticating...')
-                        : (label ?? 'Sign in with a passkey')}
-                </Button>
-                {error && (
-                    <InputError message={error} className="text-center" />
-                )}
-            </div>
-
-            <div className="relative my-6">
-                <div className="absolute inset-0 flex items-center">
-                    <Separator className="w-full" />
-                </div>
-                <div className="relative flex justify-center text-xs uppercase">
-                    <span className="bg-background px-2 text-muted-foreground">
-                        {separator ?? 'Or continue with email'}
-                    </span>
-                </div>
-            </div>
-        </>
+        <Button
+            type="button"
+            variant="outline"
+            size="lg"
+            className="w-full"
+            onClick={verify}
+            disabled={isLoading}
+        >
+            {isLoading ? <Spinner /> : <Fingerprint aria-hidden="true" />}
+            {isLoading
+                ? (loadingLabel ?? t('Waiting for your passkey...'))
+                : (label ?? t('Sign in with a passkey'))}
+        </Button>
     );
 }

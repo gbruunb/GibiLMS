@@ -15,10 +15,9 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
  * @property string|null $url
  * @property string|null $title
  * @property int $position
- * @property string|null $drive_mode
  * @property-read File|null $file
  */
-#[Fillable(['kind', 'file_id', 'url', 'title', 'attachable_type', 'attachable_id', 'position', 'drive_mode'])]
+#[Fillable(['kind', 'file_id', 'url', 'title', 'attachable_type', 'attachable_id', 'position'])]
 class Attachment extends Model
 {
     use BelongsToInstitution;

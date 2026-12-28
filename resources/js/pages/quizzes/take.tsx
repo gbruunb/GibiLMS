@@ -7,7 +7,7 @@ import {
     LoaderCircle,
     Send,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -18,12 +18,16 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Progress } from '@/components/ui/progress';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Textarea } from '@/components/ui/textarea';
+import { createAutosaver } from '@/lib/autosave';
+import type { SaveState } from '@/lib/autosave';
 import { formatPoints } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { useInstitutionPath } from '@/lib/institution';
@@ -53,14 +57,6 @@ type Props = {
     questions: Question[];
     answers: Record<number, { answer: unknown; savedAt: string }>;
 };
-type SaveState = 'saved' | 'saving' | 'error' | 'unsaved';
-
-function csrf(): string {
-    const m = document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]+)/);
-
-    return m ? decodeURIComponent(m[1]) : '';
-}
-
 /**
  * Taking a quiz: time left from the server, which questions are unanswered and
  * whether each answer is saved (QUIZ-3, QUIZ-4). Answers save as they change.
@@ -82,7 +78,6 @@ export default function TakeQuiz({
         Object.fromEntries(Object.keys(initial).map((k) => [k, 'saved'])),
     );
     const [confirm, setConfirm] = useState(false);
-    const timers = useRef<Record<number, number>>({});
     // Offset between this device's clock and the server's, so a wrong clock cannot add time.
     // Computed once: recomputing on render would cancel the clock out.
     const [skew] = useState(
@@ -90,54 +85,20 @@ export default function TakeQuiz({
     );
     const remaining = useRemaining(attempt.expiresAt, skew);
 
-    const save = async (questionId: number, answer: unknown) => {
-        setStates((s) => ({ ...s, [questionId]: 'saving' }));
+    const [saver] = useState(() =>
+        createAutosaver({
+            url: path(`quiz-attempts/${attempt.id}/answers`),
+            onState: (id, state) => setStates((s) => ({ ...s, [id]: state })),
+            // Time is up on the server: hand in what was saved.
+            onRefused: () => router.visit(path(`quiz-attempts/${attempt.id}`)),
+        }),
+    );
 
-        try {
-            const response = await fetch(
-                path(`quiz-attempts/${attempt.id}/answers`),
-                {
-                    method: 'POST',
-                    credentials: 'same-origin',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        Accept: 'application/json',
-                        'X-XSRF-TOKEN': csrf(),
-                        'X-Requested-With': 'XMLHttpRequest',
-                    },
-                    body: JSON.stringify({ question_id: questionId, answer }),
-                },
-            );
-
-            if (response.status === 422) {
-                // Time is up on the server: hand in what was saved.
-                router.visit(path(`quiz-attempts/${attempt.id}`));
-
-                return;
-            }
-
-            setStates((s) => ({
-                ...s,
-                [questionId]: response.ok ? 'saved' : 'error',
-            }));
-        } catch {
-            setStates((s) => ({ ...s, [questionId]: 'error' }));
-        }
-    };
+    useEffect(() => saver.listen(), [saver]);
 
     const change = (questionId: number, answer: unknown, debounce = false) => {
         setValues((v) => ({ ...v, [questionId]: answer }));
-        setStates((s) => ({ ...s, [questionId]: 'unsaved' }));
-        window.clearTimeout(timers.current[questionId]);
-
-        if (debounce) {
-            timers.current[questionId] = window.setTimeout(
-                () => void save(questionId, answer),
-                800,
-            );
-        } else {
-            void save(questionId, answer);
-        }
+        saver.change(questionId, answer, debounce ? 800 : 0);
     };
 
     useEffect(() => {
@@ -160,34 +121,88 @@ export default function TakeQuiz({
     return (
         <>
             <Head title={quiz.title} />
-            <div className="sticky top-0 z-20 border-b bg-background/95 backdrop-blur">
-                <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 sm:px-6">
-                    <div className="min-w-0 flex-1">
-                        <p className="truncate font-semibold">{quiz.title}</p>
-                        <p className="truncate text-sm text-muted-foreground">
-                            {quiz.course} ·{' '}
-                            {t('Attempt :n', { n: attempt.number })}
-                        </p>
-                    </div>
-                    {remaining !== null && (
-                        <p
-                            role="timer"
-                            aria-live="off"
-                            className={cn(
-                                'tabular inline-flex items-center gap-1.5 font-semibold',
-                                remaining < 60_000 && 'text-status-missing',
-                            )}
+            {/* Always in view: time left, progress and a jump list of questions (QUIZ-3, QUIZ-4). */}
+            <div className="sticky top-16 z-10 border-b bg-background/90 backdrop-blur-md">
+                <div className="mx-auto max-w-3xl space-y-3 px-4 py-3 sm:px-6">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                        <div className="min-w-0 flex-1">
+                            <p className="truncate font-semibold">
+                                {quiz.title}
+                            </p>
+                            <p className="flex items-center gap-2 truncate text-sm text-muted-foreground">
+                                <span className="truncate">{quiz.course}</span>
+                                <Badge variant="neutral" size="sm">
+                                    {t('Attempt :n', { n: attempt.number })}
+                                </Badge>
+                            </p>
+                        </div>
+                        {remaining !== null && (
+                            <p
+                                role="timer"
+                                aria-live="off"
+                                className={cn(
+                                    'tabular inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-lg font-semibold',
+                                    remaining < 60_000
+                                        ? 'bg-status-missing-soft text-status-missing'
+                                        : remaining < 5 * 60_000
+                                          ? 'bg-status-returned-soft text-status-returned'
+                                          : 'bg-secondary text-foreground',
+                                )}
+                            >
+                                <Clock aria-hidden="true" className="size-4" />
+                                {formatRemaining(remaining)}
+                            </p>
+                        )}
+                        <Button
+                            onClick={() => setConfirm(true)}
+                            disabled={pending}
+                            className="hidden sm:inline-flex"
                         >
-                            <Clock aria-hidden="true" className="size-4" />
-                            {formatRemaining(remaining)}
-                        </p>
-                    )}
-                    <p className="tabular text-sm text-muted-foreground">
-                        {t(':done of :total answered', {
-                            done: questions.length - unanswered.length,
-                            total: questions.length,
-                        })}
-                    </p>
+                            <Send aria-hidden="true" />
+                            {t('Submit quiz')}
+                        </Button>
+                    </div>
+                    <div className="flex items-center gap-3">
+                        <Progress
+                            value={
+                                questions.length
+                                    ? ((questions.length - unanswered.length) /
+                                          questions.length) *
+                                      100
+                                    : 0
+                            }
+                            className="h-1.5 flex-1"
+                            aria-hidden="true"
+                        />
+                        <span className="tabular shrink-0 text-xs font-semibold text-muted-foreground">
+                            {t(':done of :total answered', {
+                                done: questions.length - unanswered.length,
+                                total: questions.length,
+                            })}
+                        </span>
+                    </div>
+                    <nav
+                        aria-label={t('Questions')}
+                        className="flex flex-wrap gap-1.5"
+                    >
+                        {questions.map((q, index) => (
+                            <a
+                                key={q.id}
+                                href={`#q-${q.id}`}
+                                aria-label={t('Question :n', { n: index + 1 })}
+                                className={cn(
+                                    'tabular flex size-8 items-center justify-center rounded-md border text-xs font-semibold transition-colors active:scale-95',
+                                    answered(q)
+                                        ? 'border-primary/30 bg-primary-soft text-primary-soft-foreground'
+                                        : 'bg-card text-muted-foreground hover:border-primary/40',
+                                    states[q.id] === 'error' &&
+                                        'border-destructive bg-destructive-soft text-destructive-foreground',
+                                )}
+                            >
+                                {index + 1}
+                            </a>
+                        ))}
+                    </nav>
                 </div>
             </div>
 
@@ -197,22 +212,25 @@ export default function TakeQuiz({
                         <li
                             key={q.id}
                             id={`q-${q.id}`}
-                            className="scroll-mt-24 rounded-lg border bg-card p-5"
+                            className="scroll-mt-52 rounded-xl border bg-card p-5 shadow-xs"
                         >
                             <div className="flex items-start justify-between gap-4">
-                                <h2 className="font-medium">
-                                    <span className="tabular mr-2 text-muted-foreground">
-                                        {index + 1}.
+                                <h2 className="flex items-start gap-3 font-semibold">
+                                    <span className="tabular flex size-7 shrink-0 items-center justify-center rounded-md bg-primary-soft text-sm text-primary-soft-foreground">
+                                        {index + 1}
                                     </span>
-                                    <span className="whitespace-pre-line">
+                                    <span className="pt-0.5 whitespace-pre-line">
                                         {q.prompt}
                                     </span>
                                 </h2>
-                                <span className="tabular shrink-0 text-sm text-muted-foreground">
+                                <Badge
+                                    variant="outline"
+                                    className="tabular shrink-0"
+                                >
                                     {t(':points pts', {
                                         points: formatPoints(q.points),
                                     })}
-                                </span>
+                                </Badge>
                             </div>
                             {q.imageUrl && (
                                 <img
@@ -236,8 +254,12 @@ export default function TakeQuiz({
                     ))}
                 </ol>
 
-                <div className="flex flex-wrap items-center gap-4 border-t pt-6">
-                    <Button onClick={() => setConfirm(true)} disabled={pending}>
+                <div className="flex flex-wrap items-center gap-4 rounded-xl border bg-card p-4 shadow-xs">
+                    <Button
+                        size="lg"
+                        onClick={() => setConfirm(true)}
+                        disabled={pending}
+                    >
                         <Send aria-hidden="true" />
                         {t('Submit quiz')}
                     </Button>
@@ -273,7 +295,7 @@ export default function TakeQuiz({
                                     <a
                                         href={`#q-${q.id}`}
                                         onClick={() => setConfirm(false)}
-                                        className="text-primary underline"
+                                        className="inline-flex rounded-md bg-status-returned-soft px-2 py-1 font-semibold text-status-returned hover:brightness-95"
                                     >
                                         {t('Question :n', {
                                             n: questions.indexOf(q) + 1,
@@ -418,7 +440,7 @@ function SaveStatus({
         error: {
             icon: CloudOff,
             text: t(
-                'Not saved. Check your connection; it will retry when you change the answer.',
+                'Not saved yet. Trying again by itself; check your connection.',
             ),
             className: 'text-status-missing',
         },

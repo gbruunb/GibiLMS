@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/', HomeController::class)->name('home');
 
-Route::middleware(['auth', 'verified', 'has-membership'])->group(function () {
+Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('my-work', MyWorkController::class)->name('my-work');
     Route::get('search', SearchController::class)->name('search');
     // Kept for the starter kit's links; the real home is /my-work.

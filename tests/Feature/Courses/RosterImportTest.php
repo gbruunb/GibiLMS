@@ -14,13 +14,15 @@ test('CSV import enrolls known users, invites new ones and reports bad rows (CLS
         ."known@example.com,Known,Person,6501\n"
         ."new@example.com,New,Person,6502\n"
         ."not-an-email,Bad,Row,6503\n"
-        ."known@example.com,Again,Twice,6504\n";
+        ."known@example.com,Again,Twice,6504\n"
+        .",No,Email,6505\n";
 
     $this->actingAs($class->instructor)
         ->post($class->url("sections/{$class->section->id}/import"), ['file' => UploadedFile::fake()->createWithContent('roster.csv', $csv)])
         ->assertRedirect()
         ->assertSessionHas('importResult', fn ($r) => $r['enrolled'] === 1 && $r['invited'] === 1
-            && collect($r['errors'])->pluck('row')->all() === [4, 5]);
+            && collect($r['errors'])->pluck('row')->all() === [4, 5, 6]
+            && $r['errors'][2]['reason'] === __('No email in this row.'));
 
     $class->run(function () use ($class, $known) {
         expect(Enrollment::query()->where('section_id', $class->section->id)->where('user_id', $known->id)->exists())->toBeTrue()

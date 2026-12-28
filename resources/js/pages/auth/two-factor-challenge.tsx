@@ -10,9 +10,13 @@ import {
     InputOTPSlot,
 } from '@/components/ui/input-otp';
 import { OTP_MAX_LENGTH } from '@/hooks/use-two-factor-auth';
+import { Field } from '@/components/ui-kit/field';
+import { useT } from '@/lib/i18n';
+import { refocusInput, submitOwnForm } from '@/lib/submit-own-form';
 import { store } from '@/routes/two-factor/login';
 
 export default function TwoFactorChallenge() {
+    const t = useT();
     const [showRecoveryInput, setShowRecoveryInput] = useState<boolean>(false);
     const [code, setCode] = useState<string>('');
 
@@ -23,18 +27,18 @@ export default function TwoFactorChallenge() {
     }>(() => {
         if (showRecoveryInput) {
             return {
-                title: 'Recovery code',
+                title: 'Use a recovery code',
                 description:
-                    'Please confirm access to your account by entering one of your emergency recovery codes.',
-                toggleText: 'login using an authentication code',
+                    'Enter one of the recovery codes you saved when you turned on two-factor sign-in. Each code works once.',
+                toggleText: 'Use the code from my app instead',
             };
         }
 
         return {
-            title: 'Authentication code',
+            title: 'Enter the 6-digit code',
             description:
-                'Enter the authentication code provided by your authenticator application.',
-            toggleText: 'login using a recovery code',
+                'Open your authenticator app and enter the code shown for GibiLMS.',
+            toggleText: 'Use a recovery code instead',
         };
     }, [showRecoveryInput]);
 
@@ -51,7 +55,7 @@ export default function TwoFactorChallenge() {
 
     return (
         <>
-            <Head title="Two-factor authentication" />
+            <Head title={t('Two-factor sign-in')} />
 
             <div className="space-y-6">
                 <Form
@@ -59,30 +63,47 @@ export default function TwoFactorChallenge() {
                     className="space-y-4"
                     resetOnError
                     resetOnSuccess={!showRecoveryInput}
+                    // The 6 boxes hold their own value: empty them for the next try.
+                    onError={() => {
+                        setCode('');
+                        refocusInput('code');
+                    }}
                 >
                     {({ errors, processing, clearErrors }) => (
                         <>
                             {showRecoveryInput ? (
-                                <>
+                                <Field
+                                    label={t('Recovery code')}
+                                    htmlFor="recovery_code"
+                                    error={errors.recovery_code}
+                                >
                                     <Input
+                                        id="recovery_code"
                                         name="recovery_code"
                                         type="text"
-                                        placeholder="Enter recovery code"
                                         autoFocus={showRecoveryInput}
+                                        autoComplete="one-time-code"
+                                        aria-invalid={
+                                            errors.recovery_code
+                                                ? true
+                                                : undefined
+                                        }
                                         required
                                     />
-                                    <InputError
-                                        message={errors.recovery_code}
-                                    />
-                                </>
+                                </Field>
                             ) : (
                                 <div className="flex flex-col items-center justify-center space-y-3 text-center">
                                     <div className="flex w-full items-center justify-center">
                                         <InputOTP
+                                            id="code"
                                             name="code"
                                             maxLength={OTP_MAX_LENGTH}
                                             value={code}
                                             onChange={(value) => setCode(value)}
+                                            // All 6 digits in: send without pressing Continue.
+                                            onComplete={() =>
+                                                submitOwnForm('code')
+                                            }
                                             disabled={processing}
                                             pattern={REGEXP_ONLY_DIGITS}
                                             autoFocus
@@ -106,24 +127,21 @@ export default function TwoFactorChallenge() {
 
                             <Button
                                 type="submit"
+                                size="lg"
                                 className="w-full"
                                 disabled={processing}
                             >
-                                Continue
+                                {t('Continue')}
                             </Button>
 
-                            <div className="text-center text-sm text-muted-foreground">
-                                <span>or you can </span>
-                                <button
-                                    type="button"
-                                    className="cursor-pointer text-foreground underline decoration-neutral-300 underline-offset-4 transition-colors duration-300 ease-out hover:decoration-current! dark:decoration-neutral-500"
-                                    onClick={() =>
-                                        toggleRecoveryMode(clearErrors)
-                                    }
-                                >
-                                    {authConfigContent.toggleText}
-                                </button>
-                            </div>
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                className="w-full"
+                                onClick={() => toggleRecoveryMode(clearErrors)}
+                            >
+                                {t(authConfigContent.toggleText)}
+                            </Button>
                         </>
                     )}
                 </Form>

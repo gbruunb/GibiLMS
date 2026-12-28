@@ -7,11 +7,13 @@ use App\Modules\Assignments\Models\AssignmentSection;
 use App\Modules\Courses\Actions\PostComment;
 use App\Modules\Courses\Models\Comment;
 use App\Modules\Courses\Models\Enrollment;
+use App\Modules\Courses\Queries\ClassCommentsQuery;
 use App\Modules\Grading\Actions\RecordDraftGrade;
 use App\Modules\Grading\Actions\ReleaseGrades;
 use App\Modules\Grading\Actions\SaveRubricScores;
 use App\Modules\Grading\Models\RubricCriterion;
 use App\Modules\Grading\Models\RubricScore;
+use App\Modules\Institutions\Models\InstitutionMember;
 use App\Modules\Quizzes\Models\QuizAttempt;
 use App\Modules\Submissions\Actions\EnsureSubmission;
 use App\Modules\Submissions\Actions\ExcuseSubmission;
@@ -22,6 +24,7 @@ use App\Modules\Submissions\Exceptions\UnexcuseRequiresDecision;
 use App\Modules\Submissions\Models\Submission;
 use App\Modules\Submissions\Models\SubmissionEvent;
 use App\Modules\Submissions\Models\SubmissionVersion;
+use App\Support\Inertia\Deferred;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -45,6 +48,9 @@ final class GradingController extends Controller
             $ensure->handle($as, $enrollment->user);
         }
 
+        // For the search box: find a student by name, email or student code.
+        $codes = InstitutionMember::query()->whereIn('user_id', $students->pluck('user_id'))->pluck('student_code', 'user_id');
+
         $rows = Submission::query()->with(['user', 'grade', 'currentVersion', 'assignmentSection'])
             ->where('assignment_section_id', $as->id)
             ->whereIn('user_id', $students->pluck('user_id'))
@@ -53,6 +59,8 @@ final class GradingController extends Controller
             ->map(fn (Submission $s) => [
                 'id' => $s->id,
                 'name' => $s->user->name,
+                'email' => $s->user->email,
+                'studentCode' => $codes[$s->user_id] ?? null,
                 'state' => $s->state->value,
                 'late' => $s->isLate(),
                 'missing' => $s->isMissing(),
@@ -65,6 +73,7 @@ final class GradingController extends Controller
             'publication' => self::publication($as),
             'rows' => $rows,
             'releasePreview' => fn () => $release->preview($as),
+            'publicComments' => Deferred::prop(fn () => app(ClassCommentsQuery::class)->for($as)),
             'can' => [
                 'release' => request()->user()->can('release', $as),
                 'manage' => request()->user()->can('manage', $as->assignment),
@@ -143,6 +152,8 @@ final class GradingController extends Controller
         $data = $request->validate(['points' => ['nullable', 'numeric']]);
         $draft->handle($submission, isset($data['points']) ? (string) $data['points'] : null, $request->user());
 
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Draft score saved. Students see it after you release grades.')]);
+
         return back();
     }
 
@@ -155,6 +166,8 @@ final class GradingController extends Controller
             'scores.*.comment' => ['nullable', 'string', 'max:2000'],
         ]);
         $save->handle($submission, $data['scores'], $request->user());
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Rubric scores saved as the draft score.')]);
 
         return back();
     }
@@ -175,6 +188,8 @@ final class GradingController extends Controller
         $data = $request->validate(['reason' => ['required', 'string', 'max:1000']]);
         $excuse->handle($submission, $request->user(), $data['reason']);
 
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Excused. The student was notified.')]);
+
         return back();
     }
 
@@ -193,6 +208,8 @@ final class GradingController extends Controller
             throw ValidationException::withMessages(['decision' => $e->getMessage()]);
         }
 
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Excuse removed. The student was notified.')]);
+
         return back();
     }
 
@@ -201,6 +218,8 @@ final class GradingController extends Controller
         $this->authorize('view', $submission);
         $data = $request->validate(['body' => ['required', 'string', 'max:5000']]);
         $post->handle($submission, $request->user(), 'private', $data['body']);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Comment sent privately.')]);
 
         return back();
     }

@@ -67,8 +67,8 @@ final class SignInWithGoogle
             throw ValidationException::withMessages(['google' => __('This Google account is already connected to another user.')]);
         }
 
-        $account = GoogleAccount::query()->updateOrCreate(['user_id' => $user->id], ['google_sub' => $sub, 'email' => $email, 'revoked_at' => null]);
-        $this->audit->record('google_linked', $user, ['google_email' => $email], actor: $user);
+        $account = GoogleAccount::query()->updateOrCreate(['user_id' => $user->id], ['google_sub' => $sub, 'email' => $email]);
+        $this->audit->recordForPerson('google_linked', $user, ['google_email' => $email], actor: $user);
 
         return $account;
     }

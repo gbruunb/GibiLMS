@@ -5,14 +5,19 @@ namespace App\Modules\Courses\Controllers;
 use App\Http\Controllers\Controller;
 use App\Modules\Assignments\Enums\PublishStatus;
 use App\Modules\Assignments\Models\Assignment;
+use App\Modules\Assignments\Models\AssignmentSection;
+use App\Modules\Assignments\Models\Material;
 use App\Modules\Courses\Actions\CreateCourse;
 use App\Modules\Courses\Models\Course;
 use App\Modules\Courses\Models\CourseModule;
 use App\Modules\Courses\Models\Enrollment;
 use App\Modules\Courses\Models\Section;
 use App\Modules\Courses\Support\SectionRoles;
+use App\Support\Inertia\Deferred;
+use App\Support\Tenancy\Tenancy;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -28,16 +33,50 @@ final class CourseController extends Controller
             ->where('status', 'active')
             ->get();
 
-        $sections = $enrollments->map(fn (Enrollment $e) => [
-            'id' => $e->section->id,
-            'name' => $e->section->name,
-            'course' => ['id' => $e->section->course->id, 'code' => $e->section->course->code, 'title' => $e->section->course->title],
-            'role' => $e->role->value,
-            'archived' => $e->section->archived_at !== null,
-        ])->sortBy([['archived', 'asc'], ['course.code', 'asc']])->values();
+        // One card per course, not per section: a teacher of Sec 1 and Sec 2
+        // sees CS101 once, with both sections listed on it.
+        $rank = ['instructor' => 0, 'ta' => 1, 'student' => 2];
+
+        $courses = $enrollments
+            ->groupBy(fn (Enrollment $e) => $e->section->course_id)
+            ->map(function ($group) use ($rank) {
+                $group = $group->sortBy(fn (Enrollment $e) => [$rank[$e->role->value], $e->section->name])->values();
+                $first = $group->first();
+                $course = $first->section->course;
+
+                return [
+                    'id' => $course->id,
+                    'code' => $course->code,
+                    'title' => $course->title,
+                    // The strongest role decides where the card goes.
+                    'role' => $first->role->value,
+                    'section_id' => $first->section->id,
+                    'archived' => $group->every(fn (Enrollment $e) => $e->section->archived_at !== null),
+                    'sections' => $group->map(fn (Enrollment $e) => $e->section->name)->unique()->sort()->values(),
+                ];
+            })
+            ->sortBy([['archived', 'asc'], ['code', 'asc']])
+            ->values();
+
+        // Someone in several institutions sees the others' courses exist too
+        // (UAT: a TA looked for CS101 while Courses showed another institution).
+        $current = Tenancy::current()->get();
+        $elsewhere = DB::table('enrollments')
+            ->join('sections', 'sections.id', '=', 'enrollments.section_id')
+            ->join('institutions', 'institutions.id', '=', 'enrollments.institution_id')
+            ->where('enrollments.user_id', $user->id)
+            ->where('enrollments.status', 'active')
+            ->when($current, fn ($q) => $q->where('enrollments.institution_id', '!=', $current->id))
+            ->groupBy('institutions.id', 'institutions.slug', 'institutions.name')
+            ->orderBy('institutions.name')
+            ->selectRaw('institutions.slug, institutions.name, count(distinct sections.course_id) as courses')
+            ->get()
+            ->map(fn (\stdClass $r) => ['slug' => (string) $r->slug, 'name' => (string) $r->name, 'courses' => (int) $r->courses])
+            ->values();
 
         return Inertia::render('courses/index', [
-            'sections' => Inertia::defer(fn () => $sections),
+            'courses' => Deferred::prop(fn () => $courses),
+            'elsewhere' => $elsewhere,
             'canCreate' => $roles->canCreateCourses($user),
         ]);
     }
@@ -53,6 +92,8 @@ final class CourseController extends Controller
         ]);
 
         $course = $create->handle($request->user(), $data['code'], $data['title'], $data['section_name']);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Course created.')]);
 
         return redirect()->route('courses.show', ['course' => $course->id]);
     }
@@ -71,7 +112,16 @@ final class CourseController extends Controller
                 'role' => $roles->role($user, $s->id)?->value,
                 'archived' => $s->archived_at !== null,
                 'students' => $s->enrollments()->where('status', 'active')->where('role', 'student')->count(),
+                // A TA who is a student in another section sees that roster button hidden.
+                'canViewRoster' => $user->can('viewRoster', $s),
             ])->values();
+
+        // Only what this person can open: every section for those who manage the
+        // course, their own sections for a TA, published work there for students.
+        $isAdmin = $roles->isInstitutionAdmin($user);
+        $shows = fn (AssignmentSection $as) => $manages
+            || $roles->isStaff($user, $as->section_id)
+            || ($as->status === PublishStatus::Published && ($isAdmin || $roles->role($user, $as->section_id) !== null));
 
         $assignments = $course->assignments()->with('assignmentSections.section')->orderBy('position')->orderBy('id')->get();
 
@@ -80,19 +130,31 @@ final class CourseController extends Controller
             'sections' => $sections,
             'modules' => $course->modules()->get()->map(fn (CourseModule $m) => ['id' => $m->id, 'title' => $m->title])->values(),
             'assignments' => $assignments
-                ->filter(fn (Assignment $a) => $manages || $a->assignmentSections->contains(fn ($as) => $as->status === PublishStatus::Published))
+                ->filter(fn (Assignment $a) => $manages || $a->assignmentSections->contains($shows))
                 ->map(fn (Assignment $a) => [
                     'id' => $a->id,
                     'title' => $a->title,
                     'type' => $a->type->value,
                     'moduleId' => $a->module_id,
                     'maxPoints' => $a->max_points,
-                    'publications' => $a->assignmentSections->map(fn ($as) => [
+                    'publications' => $a->assignmentSections->filter($shows)->map(fn (AssignmentSection $as) => [
                         'id' => $as->id,
                         'section' => $as->section->name,
                         'status' => $as->status->value,
                         'dueAt' => $as->due_at?->toIso8601String(),
                     ])->values(),
+                ])->values(),
+            // Students see published materials only; drafts are for the staff.
+            'materials' => Material::query()->withCount('attachments')
+                ->where('course_id', $course->id)
+                ->when(! $manages, fn ($q) => $q->whereNotNull('published_at'))
+                ->orderBy('position')->orderBy('id')->get()
+                ->map(fn (Material $m) => [
+                    'id' => $m->id,
+                    'title' => $m->title,
+                    'moduleId' => $m->module_id,
+                    'published' => $m->isPublished(),
+                    'attachments' => $m->attachments_count,
                 ])->values(),
             'can' => [
                 'manage' => $manages,
@@ -108,6 +170,8 @@ final class CourseController extends Controller
         $data = $request->validate(['count_missing_as_zero' => ['required', 'boolean']]);
 
         $course->update(['settings' => [...$course->settings, 'count_missing_as_zero' => $data['count_missing_as_zero']]]);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Grading rules saved.')]);
 
         return back();
     }

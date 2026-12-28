@@ -3,7 +3,7 @@
 # applies to it; these services reach it over dokploy-network.
 #
 # Set in Dokploy > Environment: IMAGE_TAG plus every variable in .env.example
-# (APP_KEY, APP_URL, DB_*, FASTUNB_*, R2/AWS_*, GOOGLE_*).
+# (APP_KEY, APP_URL, DB_*, FASTUNB_*, R2_*, GOOGLE_*, WEBPUSH_*).
 
 x-app: &app
     image: ghcr.io/gbruunb/gibilms:${IMAGE_TAG:-latest}

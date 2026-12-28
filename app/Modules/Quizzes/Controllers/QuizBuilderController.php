@@ -45,6 +45,8 @@ final class QuizBuilderController extends Controller
             $quiz = $save->handle($course, $data, $request->user());
             $publish->handle($quiz, $data['targets'] ?? []);
 
+            Inertia::flash('toast', ['type' => 'success', 'message' => __('Quiz created. Add questions next.')]);
+
             return $quiz;
         });
 
@@ -68,6 +70,8 @@ final class QuizBuilderController extends Controller
             $publish->handle($assignment, $data['targets'] ?? []);
         });
 
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Quiz settings saved.')]);
+
         return back();
     }
 
@@ -75,6 +79,8 @@ final class QuizBuilderController extends Controller
     {
         $this->authorize('manage', $assignment);
         $save->handle($assignment, $this->question($request));
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Question saved.')]);
 
         return back();
     }
@@ -99,6 +105,8 @@ final class QuizBuilderController extends Controller
         abort_unless($question->assignment_id === $assignment->id, 404);
         $save->remove($assignment, $question);
 
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Question deleted.')]);
+
         return back();
     }
 
@@ -106,6 +114,8 @@ final class QuizBuilderController extends Controller
     {
         $this->authorize('manage', $assignment);
         QuizSettings::query()->where('assignment_id', $assignment->id)->update(['revealed_at' => now()]);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Answers are now visible to students who submitted.')]);
 
         return back();
     }
@@ -144,17 +154,18 @@ final class QuizBuilderController extends Controller
     }
 
     /**
-     * @return array{type: string, prompt: string, points: string|float, image_file_id?: int|null, options?: list<array{label: string, is_correct?: bool}>, accepted_answers?: list<string>}
+     * @return array{type: string, prompt: string, points: string|float, image_file_id?: int|null, options?: list<array{id?: int|null, label: string, is_correct?: bool}>, accepted_answers?: list<string>}
      */
     private function question(Request $request): array
     {
-        /** @var array{type: string, prompt: string, points: string|float, image_file_id?: int|null, options?: list<array{label: string, is_correct?: bool}>, accepted_answers?: list<string>} */
+        /** @var array{type: string, prompt: string, points: string|float, image_file_id?: int|null, options?: list<array{id?: int|null, label: string, is_correct?: bool}>, accepted_answers?: list<string>} */
         return $request->validate([
             'type' => ['required', Rule::enum(QuestionType::class)],
             'prompt' => ['required', 'string', 'max:10000'],
             'points' => ['required', 'numeric', 'min:0', 'max:1000'],
             'image_file_id' => ['nullable', 'integer'],
             'options' => ['array', 'max:12'],
+            'options.*.id' => ['nullable', 'integer'],
             'options.*.label' => ['required', 'string', 'max:2000'],
             'options.*.is_correct' => ['boolean'],
             'accepted_answers' => ['array', 'max:20'],
@@ -197,6 +208,7 @@ final class QuizBuilderController extends Controller
                 'publication' => ($p = $publications->get($s->id)) ? [
                     'id' => $p->id, 'status' => $p->status->value,
                     'publishAt' => $p->publish_at?->toIso8601String(), 'dueAt' => $p->due_at?->toIso8601String(), 'closesAt' => $p->closes_at?->toIso8601String(),
+                    'hasSubmissions' => $p->hasStudentWork(),
                 ] : null,
             ])->values(),
             'modules' => $course->modules()->get()->map(fn (CourseModule $m) => ['id' => $m->id, 'title' => $m->title])->values(),

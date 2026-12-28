@@ -32,7 +32,7 @@ final class QuizPresenter
             $options = collect($optionOrder)->map(fn ($id) => $byId->get($id))->filter()->values();
         }
 
-        return [
+        $question = [
             'id' => $q->id,
             'type' => $q->type->value,
             'prompt' => $q->prompt,
@@ -43,8 +43,15 @@ final class QuizPresenter
                 'label' => $o->label,
                 'isCorrect' => $withKey ? $o->is_correct : null,
             ], fn ($v) => $v !== null))->values()->all(),
-            'acceptedAnswers' => $withKey ? ($q->accepted_answers ?? []) : null,
         ];
+
+        // Without the key the field is left out, not sent empty: nothing in
+        // the student's page even names the answers (QUIZ-8).
+        if ($withKey) {
+            $question['acceptedAnswers'] = $q->accepted_answers ?? [];
+        }
+
+        return $question;
     }
 
     /**
@@ -88,9 +95,15 @@ final class QuizPresenter
     /** QUIZ-7: has the instructor's chosen moment for the key arrived? */
     public static function isRevealed(QuizSettings $settings, AssignmentSection $as, ?QuizAttempt $attempt): bool
     {
+        // Never while this student can still change the answers (QUIZ-8).
+        if ($attempt === null || $attempt->isOpen()) {
+            return false;
+        }
+
         return match ($settings->reveal_mode) {
-            RevealMode::AfterSubmit => $attempt !== null && ! $attempt->isOpen(),
-            RevealMode::AfterClose => ($as->closes_at ?? $as->due_at)?->isPast() ?? false,
+            RevealMode::AfterSubmit => true,
+            // Without a closing time others can still start, so the instructor decides.
+            RevealMode::AfterClose => $settings->revealed_at !== null || $as->isClosed(),
             RevealMode::Manual => $settings->revealed_at !== null,
         };
     }

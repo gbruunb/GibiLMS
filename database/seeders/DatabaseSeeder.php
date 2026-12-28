@@ -40,7 +40,37 @@ class DatabaseSeeder extends Seeder
         $teacher = $this->user('teacher', 'สมศรี', 'ใจดี');
         $ta = $this->user('ta', 'ธนา', 'ช่วยสอน');
         $student = $this->user('student', 'สมชาย', 'มั่นเพียร');
-        $classmates = collect(range(1, 24))->map(fn ($i) => $this->user("student{$i}", fake('th_TH')->firstName(), fake('th_TH')->lastName()));
+        // Fixed names: the UAT script (docs/test.md) tells testers which name to press.
+        $classmates = collect([
+            'ธนพร กมลานันท์',
+            'ธรรมศักดิ์ มหานิยม',
+            'ธัญวิทย์ เก่งระดมยิง',
+            'จารุวัฒน์ แก้วมณีงาม',
+            'จิตรายุธ เจนพานิชย์สกุล',
+            'กฤษฎา ไชยวัฒนา',
+            'เจตพล เทพทัต',
+            'คึกฤทธิ์ หงส์แก้ว',
+            'ขวัญตา มณีน้อย',
+            'อนุภัทร บุญมั่น',
+            'พิมลรัตน์ ปืนครก',
+            'ฉันทพล รักธรรม',
+            'พรประภา จิตประสงค์',
+            'กิรติกา เจริญเดช',
+            'กนกนุช เก่งระดมยิง',
+            'ปฏิพล กิจจานุรักษ์',
+            'กนกพรรณ สัมพันธ์พงษ์',
+            'ทิฐิพล นทีพิทักษ์',
+            'ขวัญทิพย์ รัตนเดชากร',
+            'จินดา ชอบนอนหงาย',
+            'คำหยาด พึ่งสุข',
+            'เตชินท์ กองการ',
+            'คำรณ ปืนครก',
+            'ชนิกานต์ ศรีสวัสดิ์',
+        ])->map(function (string $name, int $i) {
+            [$first, $last] = explode(' ', $name, 2);
+
+            return $this->user('student'.($i + 1), $first, $last);
+        });
 
         $first = Institution::query()->create(['name' => 'มหาวิทยาลัยทดสอบ', 'slug' => 'test-u', 'email_domains' => ['mail.test-u.ac.th'], 'locale' => 'th', 'settings' => [], 'status' => 'active']);
         $second = Institution::query()->create(['name' => 'Demo Institute of Technology', 'slug' => 'demo-tech', 'email_domains' => [], 'locale' => 'en', 'settings' => [], 'status' => 'active']);

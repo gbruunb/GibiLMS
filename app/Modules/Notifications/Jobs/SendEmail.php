@@ -9,6 +9,7 @@ use App\Modules\Notifications\Models\EmailMessageLog;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
@@ -19,8 +20,9 @@ use Illuminate\Support\Facades\Log;
  * Sends one email from the `mail` queue (MAIL-1). Retries with growing gaps on
  * 429, 5xx and timeouts for up to 24 hours or until the email expires (MAIL-4);
  * gives up at once on 401, 403, 404 and 422 and alerts the admin (MAIL-5).
+ * Encrypted in the queue: the message holds password reset and invite links.
  */
-final class SendEmail implements ShouldQueue
+final class SendEmail implements ShouldBeEncrypted, ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable;
 

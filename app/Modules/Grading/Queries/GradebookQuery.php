@@ -6,6 +6,7 @@ use App\Modules\Courses\Models\Course;
 use App\Modules\Grading\Support\GradebookCalculator;
 use App\Support\Tenancy\TenantDB;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Arr;
 
 /**
  * Students x assignments for one course (spec gradebook screen), Query Builder
@@ -15,6 +16,28 @@ use Carbon\CarbonImmutable;
 final class GradebookQuery
 {
     public function __construct(private GradebookCalculator $calculator) {}
+
+    /**
+     * One student's own row. Draft scores stay on the server until they are
+     * released (GRD-2), and work given only to other sections is left out.
+     *
+     * @return array{assignments: array<int, array<string, mixed>>, row: array<string, mixed>|null, categories: array<int, array<string, mixed>>, scale: array<int, array{letter: string, min_percent: string}>}
+     */
+    public function forStudent(Course $course, int $sectionId, int $userId): array
+    {
+        $data = $this->forCourse($course, $sectionId, $userId);
+        $row = $data['students'][0] ?? null;
+
+        if ($row !== null) {
+            $row['items'] = array_filter(array_map(
+                fn (?array $item) => $item === null ? null : Arr::except($item, 'draft'),
+                $row['items'],
+            ));
+            $data['assignments'] = array_values(array_filter($data['assignments'], fn (array $a) => isset($row['items'][$a['id']])));
+        }
+
+        return ['assignments' => $data['assignments'], 'row' => $row, 'categories' => $data['categories'], 'scale' => $data['scale']];
+    }
 
     /**
      * @return array{assignments: array<int, array<string, mixed>>, students: list<array<string, mixed>>, categories: array<int, array<string, mixed>>, scale: array<int, array{letter: string, min_percent: string}>}

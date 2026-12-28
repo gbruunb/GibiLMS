@@ -22,11 +22,11 @@
         {{-- Inline style to set the HTML background color based on our theme in app.css --}}
         <style>
             html {
-                background-color: oklch(0.99 0.002 230);
+                background-color: oklch(0.975 0.004 262);
             }
 
             html.dark {
-                background-color: oklch(0.17 0.01 240);
+                background-color: oklch(0.16 0.012 262);
             }
         </style>
 
@@ -39,7 +39,7 @@
         @fonts
 
         @viteReactRefresh
-        @vite(['resources/css/app.css', 'resources/js/app.tsx', "resources/js/pages/{$page['component']}.tsx"])
+        @vite(['resources/css/app.css', 'resources/js/app.tsx'])
         <x-inertia::head>
             <title>{{ config('app.name', 'Laravel') }}</title>
         </x-inertia::head>

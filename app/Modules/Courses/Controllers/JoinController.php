@@ -10,13 +10,14 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * CLS-1: join by code, QR or link. Accounts without an institution only see this page.
+ * CLS-1: join by code, QR or link. Joining by code happens in a dialog on My work;
+ * `/join` only opens that dialog, so old links and bookmarks keep working.
  */
 final class JoinController extends Controller
 {
-    public function show(Request $request): Response
+    public function show(Request $request): RedirectResponse
     {
-        return Inertia::render('join/index', ['code' => $request->string('code')->toString() ?: null]);
+        return redirect()->route('my-work', ['join' => $request->string('code')->toString() ?: '1']);
     }
 
     public function link(string $code, JoinSectionByCode $join): Response

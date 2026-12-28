@@ -1,10 +1,11 @@
 import { Head, useForm } from '@inertiajs/react';
 import { Check, Save } from 'lucide-react';
-import InputError from '@/components/input-error';
+import { ChoiceMark } from '@/components/lms/choice-mark';
 import { PageBody, PageHeader } from '@/components/page-header';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { Field } from '@/components/ui-kit/field';
 import { formatDateTime } from '@/lib/datetime';
 import { formatPoints } from '@/lib/format';
 import { useT } from '@/lib/i18n';
@@ -16,7 +17,7 @@ type Question = {
     prompt: string;
     points: string;
     options: { id: number; label: string; isCorrect?: boolean }[];
-    acceptedAnswers: string[] | null;
+    acceptedAnswers?: string[];
 };
 type Props = {
     attempt: {
@@ -58,11 +59,23 @@ export default function QuizGrade({
 
     return (
         <>
-            <Head title={`${student.name} · ${quiz.title}`} />
+            <Head title={`${quiz.title} (${student.name})`} />
             <PageBody>
                 <PageHeader
                     title={student.name}
-                    description={`${quiz.title} · ${t('Attempt :n', { n: attempt.number })}${attempt.submittedAt ? ` · ${formatDateTime(attempt.submittedAt)}` : ''}`}
+                    eyebrow={
+                        <>
+                            <span className="truncate">{quiz.title}</span>
+                            <Badge variant="neutral" size="sm">
+                                {t('Attempt :n', { n: attempt.number })}
+                            </Badge>
+                            {attempt.submittedAt && (
+                                <span className="tabular">
+                                    {formatDateTime(attempt.submittedAt)}
+                                </span>
+                            )}
+                        </>
+                    }
                     back={{
                         href: path(`submissions/${submissionId}/grade`),
                         label: t('Grading'),
@@ -79,7 +92,7 @@ export default function QuizGrade({
                             return (
                                 <li
                                     key={q.id}
-                                    className="rounded-lg border bg-card p-5"
+                                    className="rounded-xl border bg-card p-5 shadow-xs"
                                 >
                                     <div className="flex justify-between gap-4">
                                         <p className="font-medium">
@@ -101,27 +114,34 @@ export default function QuizGrade({
                                                     key={o.id}
                                                     className="flex items-center gap-2"
                                                 >
-                                                    {o.isCorrect ? (
-                                                        <Check
-                                                            aria-label={t(
-                                                                'Correct answer',
-                                                            )}
-                                                            className="size-4 text-status-graded"
-                                                        />
-                                                    ) : (
-                                                        <span className="size-4" />
-                                                    )}
+                                                    <ChoiceMark
+                                                        multiple={
+                                                            q.type ===
+                                                            'multiple_choice'
+                                                        }
+                                                        selected={chosen.includes(
+                                                            o.id,
+                                                        )}
+                                                    />
                                                     <span
                                                         className={
                                                             chosen.includes(
                                                                 o.id,
                                                             )
-                                                                ? 'font-semibold underline'
+                                                                ? 'font-medium'
                                                                 : ''
                                                         }
                                                     >
                                                         {o.label}
                                                     </span>
+                                                    {o.isCorrect && (
+                                                        <Check
+                                                            aria-label={t(
+                                                                'Correct answer',
+                                                            )}
+                                                            className="size-4 shrink-0 text-status-graded"
+                                                        />
+                                                    )}
                                                     {chosen.includes(o.id) && (
                                                         <span className="text-muted-foreground">
                                                             ({t('chosen')})
@@ -172,7 +192,7 @@ export default function QuizGrade({
                     </ol>
                     <aside className="space-y-4">
                         <form
-                            className="space-y-3 rounded-lg border bg-card p-5"
+                            className="space-y-3 rounded-xl border bg-card p-5 shadow-xs"
                             onSubmit={(e) => {
                                 e.preventDefault();
                                 extra.put(
@@ -186,10 +206,10 @@ export default function QuizGrade({
                             <h2 className="font-semibold">
                                 {t('Extra for this student')}
                             </h2>
-                            <div className="grid gap-2">
-                                <Label htmlFor="extra_minutes">
-                                    {t('Extra minutes')}
-                                </Label>
+                            <Field
+                                label={t('Extra minutes')}
+                                htmlFor="extra_minutes"
+                            >
                                 <Input
                                     id="extra_minutes"
                                     type="number"
@@ -202,11 +222,11 @@ export default function QuizGrade({
                                         )
                                     }
                                 />
-                            </div>
-                            <div className="grid gap-2">
-                                <Label htmlFor="extra_attempts">
-                                    {t('Extra attempts')}
-                                </Label>
+                            </Field>
+                            <Field
+                                label={t('Extra attempts')}
+                                htmlFor="extra_attempts"
+                            >
                                 <Input
                                     id="extra_attempts"
                                     type="number"
@@ -219,11 +239,11 @@ export default function QuizGrade({
                                         )
                                     }
                                 />
-                            </div>
+                            </Field>
                             <Button
                                 type="submit"
                                 size="sm"
-                                disabled={extra.processing}
+                                disabled={extra.processing || !extra.isDirty}
                             >
                                 <Save aria-hidden="true" />
                                 {t('Save')}
@@ -259,10 +279,11 @@ function EssayScore({
                 });
             }}
         >
-            <div className="grid gap-1.5">
-                <Label htmlFor={`essay-${answerId}`}>
-                    {t('Points out of :max', { max: formatPoints(max) })}
-                </Label>
+            <Field
+                label={t('Points out of :max', { max: formatPoints(max) })}
+                htmlFor={`essay-${answerId}`}
+                error={form.errors.points}
+            >
                 <Input
                     id={`essay-${answerId}`}
                     className="w-28"
@@ -273,9 +294,12 @@ function EssayScore({
                     value={form.data.points}
                     onChange={(e) => form.setData('points', e.target.value)}
                 />
-                <InputError message={form.errors.points} />
-            </div>
-            <Button size="sm" type="submit" disabled={form.processing}>
+            </Field>
+            <Button
+                size="sm"
+                type="submit"
+                disabled={form.processing || !form.isDirty}
+            >
                 {t('Save')}
             </Button>
         </form>

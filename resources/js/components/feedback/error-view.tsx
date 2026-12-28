@@ -84,16 +84,19 @@ export function ErrorView({
     const { icon: Icon, title, description, actions } = COPY[status];
 
     return (
-        <section aria-labelledby="error-title" className="max-w-md">
-            <Icon
-                aria-hidden="true"
-                className="size-10 text-primary"
-                strokeWidth={1.5}
-            />
-            <p className="tabular mt-6 text-sm font-medium text-muted-foreground">
-                {t('Error code :status', { status })}
-            </p>
-            <h1 id="error-title" className="mt-1 text-2xl font-semibold">
+        <section
+            aria-labelledby="error-title"
+            className="w-full max-w-md rounded-2xl border bg-card p-6 shadow-sm sm:p-8"
+        >
+            <div className="flex items-center justify-between gap-3">
+                <span className="flex size-12 items-center justify-center rounded-xl bg-primary-soft text-primary-soft-foreground">
+                    <Icon aria-hidden="true" className="size-6" />
+                </span>
+                <span className="tabular rounded-lg bg-secondary px-2.5 py-1 text-sm font-semibold text-secondary-foreground">
+                    {t('Error code :status', { status })}
+                </span>
+            </div>
+            <h1 id="error-title" className="mt-6 text-2xl font-semibold">
                 {t(title)}
             </h1>
             <p className="mt-3 text-muted-foreground">{t(description)}</p>
@@ -105,7 +108,7 @@ export function ErrorView({
                 </p>
             )}
 
-            <div className="mt-8 flex flex-wrap gap-3">
+            <div className="mt-8 flex flex-wrap gap-2">
                 {actions.map((action, index) => {
                     const variant = index === 0 ? 'default' : 'outline';
 

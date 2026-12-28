@@ -15,11 +15,6 @@ return new class extends Migration
             $table->foreignId('user_id')->unique()->constrained()->cascadeOnDelete();
             $table->string('google_sub')->unique();
             $table->string('email');
-            // Encrypted with the `encrypted` cast; null until Drive access is granted.
-            $table->text('refresh_token')->nullable();
-            $table->jsonb('scopes')->default('[]');
-            $table->timestampTz('drive_connected_at')->nullable();
-            $table->timestampTz('revoked_at')->nullable();
             $table->timestampsTz();
         });
 
@@ -35,8 +30,6 @@ return new class extends Migration
             $table->char('sha256', 64)->nullable();
             $table->string('status', 20)->default('pending');
             $table->string('upload_id')->nullable();
-            $table->string('drive_file_id')->nullable();
-            $table->string('drive_revision_id')->nullable();
             $table->timestampsTz();
         });
 
@@ -64,7 +57,6 @@ return new class extends Migration
 
         DB::statement("ALTER TABLE attachments ADD CONSTRAINT attachments_kind_check CHECK (
             (kind = 'file' AND file_id IS NOT NULL) OR
-            (kind = 'drive' AND file_id IS NOT NULL) OR
             (kind = 'link' AND url IS NOT NULL)
         )");
     }

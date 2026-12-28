@@ -2,6 +2,7 @@
 
 use App\Modules\Submissions\Enums\SubmissionState;
 use App\Modules\Submissions\Models\SubmissionVersion;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Storage;
 use Tests\Support\Classroom;
 
@@ -127,4 +128,27 @@ test('the student page shows status, due date and only released grades', functio
             ->where('submission.state', 'not_submitted')
             ->where('submission.grade', null)
             ->where('submission.canSubmit', true));
+});
+
+test('the reason a submission came back is shown at the top of the student page', function () {
+    $class = Classroom::make();
+    $page = $class->url("assignments/{$class->assignmentSection->id}");
+    $this->actingAs($class->student)->post($class->url("assignments/{$class->assignmentSection->id}/submit"), ['text' => 'answer']);
+
+    $this->get($page)->assertInertia(fn ($p) => $p->where('notice', null));
+
+    $due = now()->addDays(2)->startOfMinute();
+    $this->actingAs($class->instructor)->post($class->url("submissions/{$class->submission->id}/return"), ['due_at' => $due->toIso8601String(), 'reason' => 'เพิ่มแหล่งอ้างอิง'])->assertRedirect();
+
+    $this->actingAs($class->student)->get($page)->assertInertia(fn ($p) => $p
+        ->where('notice.kind', 'returned')
+        ->where('notice.reason', 'เพิ่มแหล่งอ้างอิง')
+        ->where('notice.actor', $class->instructor->name)
+        ->where('notice.newDueAt', fn ($at) => $at !== null && CarbonImmutable::parse($at)->equalTo($due)));
+
+    $this->actingAs($class->instructor)->post($class->url("submissions/{$class->submission->id}/excuse"), ['reason' => 'ป่วย มีใบรับรองแพทย์'])->assertRedirect();
+
+    $this->actingAs($class->student)->get($page)->assertInertia(fn ($p) => $p
+        ->where('notice.kind', 'excused')
+        ->where('notice.reason', 'ป่วย มีใบรับรองแพทย์'));
 });

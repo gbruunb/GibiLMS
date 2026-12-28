@@ -53,7 +53,7 @@ export function ToastSection() {
                     variant="outline"
                     onClick={() =>
                         notify.error('ไฟล์ใหญ่เกิน 100 MB', {
-                            description: 'ลดขนาดไฟล์หรือแนบเป็นลิงก์ Google Drive',
+                            description: 'ลดขนาดไฟล์หรือแนบเป็นลิงก์แทน',
                         })
                     }
                 >

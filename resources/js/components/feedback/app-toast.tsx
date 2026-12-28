@@ -16,30 +16,25 @@ export type AppToastProps = {
     action?: { label: string; onClick: () => void };
 };
 
-// Class names are written out in full so Tailwind can find them.
-const tones: Record<
-    ToastTone,
-    { icon: LucideIcon; text: string; bar: string }
-> = {
+// Solid colour per status so a toast stands out on any page (UAT-UX-02).
+// The colours are fixed in both themes (--toast-* in app.css); class names
+// are written out in full so Tailwind can find them.
+const tones: Record<ToastTone, { icon: LucideIcon; box: string }> = {
     success: {
         icon: CircleCheck,
-        text: 'text-status-graded',
-        bar: 'bg-status-graded',
+        box: 'bg-[var(--toast-success)] text-white',
     },
     info: {
         icon: Info,
-        text: 'text-status-submitted',
-        bar: 'bg-status-submitted',
+        box: 'bg-[var(--toast-info)] text-white',
     },
     warning: {
         icon: TriangleAlert,
-        text: 'text-status-returned',
-        bar: 'bg-status-returned',
+        box: 'bg-[var(--toast-warning)] text-[var(--toast-warning-text)]',
     },
     error: {
         icon: CircleAlert,
-        text: 'text-status-missing',
-        bar: 'bg-status-missing',
+        box: 'bg-[var(--toast-error)] text-white',
     },
 };
 
@@ -70,25 +65,25 @@ export function AppToast({
     action,
 }: AppToastProps) {
     const hidden = useDocumentHidden();
-    const { icon: Icon, text, bar } = tones[tone];
+    const { icon: Icon, box } = tones[tone];
     const timed = Number.isFinite(duration);
 
     return (
         <div
             role={tone === 'error' ? 'alert' : 'status'}
-            className="relative flex w-full items-start gap-3 overflow-hidden rounded-lg border bg-popover py-3 pr-10 pl-4 text-popover-foreground shadow-lg sm:w-[356px]"
+            className={cn(
+                'relative flex w-full items-start gap-3 overflow-hidden rounded-xl py-3.5 pr-11 pl-3.5 shadow-lg sm:w-[380px]',
+                box,
+            )}
         >
-            <Icon
-                aria-hidden="true"
-                className={cn('mt-0.5 size-5 shrink-0', text)}
-            />
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-current/15">
+                <Icon aria-hidden="true" className="size-5" />
+            </span>
 
-            <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium">{title}</p>
+            <div className="min-w-0 flex-1 self-center">
+                <p className="text-sm font-semibold">{title}</p>
                 {description && (
-                    <p className="mt-0.5 text-sm text-muted-foreground">
-                        {description}
-                    </p>
+                    <p className="mt-0.5 text-sm opacity-90">{description}</p>
                 )}
                 {action && (
                     <button
@@ -97,9 +92,9 @@ export function AppToast({
                             action.onClick();
                             toast.dismiss(id);
                         }}
-                        className="mt-2 text-sm font-medium text-primary underline-offset-4 hover:underline"
+                        className="mt-2 rounded-md bg-current/15 px-2.5 py-1 text-sm font-semibold transition-colors hover:bg-current/25"
                     >
-                        {action.label}
+                        <span>{action.label}</span>
                     </button>
                 )}
             </div>
@@ -108,7 +103,7 @@ export function AppToast({
                 type="button"
                 onClick={() => toast.dismiss(id)}
                 aria-label={tOutside('Close notification')}
-                className="absolute top-2 right-2 rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                className="absolute top-2.5 right-2.5 rounded-md p-1 opacity-80 transition-[opacity,background-color] hover:bg-current/15 hover:opacity-100"
             >
                 <X aria-hidden="true" className="size-4" />
             </button>
@@ -122,10 +117,7 @@ export function AppToast({
                             '--toast-duration': `${duration}ms`,
                         } as React.CSSProperties
                     }
-                    className={cn(
-                        'toast-countdown absolute inset-x-0 bottom-0 h-0.5 opacity-70 motion-reduce:hidden',
-                        bar,
-                    )}
+                    className="toast-countdown absolute inset-x-0 bottom-0 h-1 bg-current opacity-40 motion-reduce:hidden"
                 />
             )}
         </div>

@@ -2,8 +2,15 @@ import { useCallback } from 'react';
 
 export type GetInitialsFn = (fullName: string) => string;
 
+// Thai vowels written before the consonant (เ แ โ ใ ไ): the initial is the consonant after them.
+const THAI_LEADING_VOWELS = /^[\u0E40-\u0E44]/u;
+
 function getInitial(name: string): string {
-    return Array.from(name)[0] ?? '';
+    const chars = Array.from(name);
+
+    return (
+        (THAI_LEADING_VOWELS.test(chars[0] ?? '') ? chars[1] : chars[0]) ?? ''
+    );
 }
 
 export function useInitials(): GetInitialsFn {

@@ -55,3 +55,17 @@ export const notify = {
         show('error', title, options),
     dismiss: (id?: string | number) => toast.dismiss(id),
 };
+
+/**
+ * A failed save of a long form: the fields stay red and the first reason
+ * also comes as a toast, so it is seen without scrolling (UAT-CNT-06).
+ */
+export function notifyFirstError(
+    errors: Record<string, string | undefined>,
+): void {
+    const first = Object.values(errors).find(Boolean);
+
+    if (first) {
+        notify.error(first);
+    }
+}

@@ -11,7 +11,8 @@
         "types:check": "tsc --noEmit",
         "copy:check": "node scripts/check-copy.mjs",
         "test:browser": "playwright test",
-        "i18n:check": "node scripts/i18n-keys.mjs"
+        "i18n:check": "node scripts/i18n-keys.mjs",
+        "layout:audit": "node scripts/layout-audit.mjs"
     },
     "dependencies": {
         "@inertiajs/react": "^3.0.0",
@@ -37,6 +38,12 @@
         "@radix-ui/react-toggle-group": "^1.1.2",
         "@radix-ui/react-tooltip": "^1.1.8",
         "@tailwindcss/vite": "^4.1.11",
+        "@tiptap/core": "^3.35.3",
+        "@tiptap/extension-image": "^3.35.3",
+        "@tiptap/markdown": "^3.35.3",
+        "@tiptap/pm": "^3.35.3",
+        "@tiptap/react": "^3.35.3",
+        "@tiptap/starter-kit": "^3.35.3",
         "@types/react": "^19.2.0",
         "@types/react-dom": "^19.2.0",
         "@vitejs/plugin-react": "^6.2.0",

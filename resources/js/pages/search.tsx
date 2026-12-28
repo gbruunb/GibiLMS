@@ -1,7 +1,10 @@
 import { Deferred, Head, Link, router } from '@inertiajs/react';
 import {
+    Building2,
+    Clock,
     FileText,
     FolderOpen,
+    HardDrive,
     Megaphone,
     Search as SearchIcon,
 } from 'lucide-react';
@@ -9,7 +12,9 @@ import { useState } from 'react';
 import { EmptyState } from '@/components/feedback/empty-state';
 import { ListPageSkeleton } from '@/components/feedback/page-skeleton';
 import { DueDate } from '@/components/lms/due-date';
+import { FileName } from '@/components/lms/file-name';
 import { PageBody, PageHeader } from '@/components/page-header';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatFileSize, formatRelative } from '@/lib/datetime';
@@ -19,6 +24,7 @@ type Hit = {
     id: number;
     title: string;
     context: string;
+    institution: string;
     url: string;
     dueAt?: string | null;
     at?: string;
@@ -65,24 +71,38 @@ export default function Search({
                         );
                     }}
                 >
-                    <Input
-                        type="search"
-                        aria-label={t('Search')}
-                        value={term}
-                        onChange={(e) => setTerm(e.target.value)}
-                        placeholder={t('e.g. lab 3, midterm, report.pdf')}
-                        autoFocus
-                    />
-                    <Button type="submit">
+                    <div className="relative flex-1">
+                        <SearchIcon
+                            aria-hidden="true"
+                            className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-muted-foreground"
+                        />
+                        <Input
+                            type="search"
+                            aria-label={t('Search')}
+                            value={term}
+                            onChange={(e) => setTerm(e.target.value)}
+                            placeholder={t('e.g. lab 3, midterm, report.pdf')}
+                            className="h-12 pl-11 text-base"
+                            autoFocus
+                        />
+                    </div>
+                    <Button type="submit" size="lg" className="h-12">
                         <SearchIcon aria-hidden="true" />
                         {t('Search')}
                     </Button>
                 </form>
 
                 {q.length < 2 ? (
-                    <p className="text-sm text-muted-foreground">
-                        {t('Type at least 2 characters.')}
-                    </p>
+                    <div className="rounded-xl border border-dashed bg-card">
+                        <EmptyState
+                            compact
+                            icon={SearchIcon}
+                            title={t('Type at least 2 characters.')}
+                            description={t(
+                                'Searches assignments, materials, announcements and file names in all your courses.',
+                            )}
+                        />
+                    </div>
                 ) : (
                     <Deferred
                         data="results"
@@ -106,11 +126,13 @@ function ResultGroups({ results }: { results: Results }) {
 
     if (total === 0) {
         return (
-            <EmptyState
-                icon={SearchIcon}
-                title={t('Nothing found')}
-                description={t('Try a shorter word or part of the title.')}
-            />
+            <div className="rounded-xl border border-dashed bg-card">
+                <EmptyState
+                    icon={SearchIcon}
+                    title={t('Nothing found')}
+                    description={t('Try a shorter word or part of the title.')}
+                />
+            </div>
         );
     }
 
@@ -157,27 +179,33 @@ function ResultGroups({ results }: { results: Results }) {
                             aria-hidden="true"
                             className="size-4 text-muted-foreground"
                         />
-                        {g.title}{' '}
-                        <span className="tabular text-muted-foreground">
+                        {g.title}
+                        <Badge variant="neutral" size="sm" className="tabular">
                             {g.items.length}
-                        </span>
+                        </Badge>
                     </h2>
-                    <ul className="divide-y rounded-lg border bg-card">
+                    <ul className="divide-y overflow-hidden rounded-xl border bg-card shadow-xs">
                         {g.items.map((hit) => (
                             <li key={hit.id}>
                                 {g.key === 'files' ? (
                                     <a
                                         href={hit.url}
-                                        className="block px-4 py-3 hover:bg-accent"
+                                        className="block px-4 py-3 transition-colors hover:bg-accent/70 active:bg-accent"
                                     >
-                                        <HitBody hit={hit} />
+                                        <HitBody
+                                            hit={hit}
+                                            file={g.key === 'files'}
+                                        />
                                     </a>
                                 ) : (
                                     <Link
                                         href={hit.url}
-                                        className="block px-4 py-3 hover:bg-accent"
+                                        className="block px-4 py-3 transition-colors hover:bg-accent/70 active:bg-accent"
                                     >
-                                        <HitBody hit={hit} />
+                                        <HitBody
+                                            hit={hit}
+                                            file={g.key === 'files'}
+                                        />
                                     </Link>
                                 )}
                             </li>
@@ -189,14 +217,34 @@ function ResultGroups({ results }: { results: Results }) {
     );
 }
 
-function HitBody({ hit }: { hit: Hit }) {
+function HitBody({ hit, file = false }: { hit: Hit; file?: boolean }) {
     return (
         <>
-            <p className="font-medium">{hit.title}</p>
-            <p className="text-sm text-muted-foreground">
-                {hit.context}
-                {hit.size !== undefined && ` · ${formatFileSize(hit.size)}`}
-                {hit.at && ` · ${formatRelative(hit.at)}`}
+            {file ? (
+                <FileName name={hit.title} className="font-semibold" />
+            ) : (
+                <p className="font-semibold">{hit.title}</p>
+            )}
+            <p className="mt-0.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                <span>{hit.context}</span>
+                {hit.institution && (
+                    <span className="inline-flex items-center gap-1.5">
+                        <Building2 aria-hidden="true" className="size-3.5" />
+                        {hit.institution}
+                    </span>
+                )}
+                {hit.size !== undefined && (
+                    <span className="inline-flex items-center gap-1.5">
+                        <HardDrive aria-hidden="true" className="size-3.5" />
+                        {formatFileSize(hit.size)}
+                    </span>
+                )}
+                {hit.at && (
+                    <span className="inline-flex items-center gap-1.5">
+                        <Clock aria-hidden="true" className="size-3.5" />
+                        {formatRelative(hit.at)}
+                    </span>
+                )}
             </p>
             {hit.dueAt && <DueDate at={hit.dueAt} />}
         </>

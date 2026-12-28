@@ -50,7 +50,13 @@ final class NotificationPreferences
         ]);
     }
 
-    /** NTF-3: muting a section turns off email and push for it; the in-app list still records it. */
+    /** The section follows the user's own defaults again. */
+    public function clearSection(User $user, int $sectionId): void
+    {
+        DB::table('notification_preferences')->where('user_id', $user->id)->where('section_id', $sectionId)->delete();
+    }
+
+    /** NTF-3: muting a section turns off every channel for it (in-app, email, push). */
     public function isMuted(User $user, int $sectionId): bool
     {
         return DB::table('notification_preferences')->where('user_id', $user->id)->where('section_id', $sectionId)

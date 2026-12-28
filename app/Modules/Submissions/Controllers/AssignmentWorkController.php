@@ -4,9 +4,11 @@ namespace App\Modules\Submissions\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Assignments\Models\AssignmentSection;
+use App\Modules\Courses\Actions\PostComment;
 use App\Modules\Courses\Models\Comment;
+use App\Modules\Courses\Queries\ClassCommentsQuery;
 use App\Modules\Courses\Support\SectionRoles;
-use App\Modules\Integrations\Actions\EnsureDriveCopies;
+use App\Modules\Submissions\Actions\EnsureSubmission;
 use App\Modules\Submissions\Actions\SubmitAssignment;
 use App\Modules\Submissions\Actions\WithdrawSubmission;
 use App\Modules\Submissions\Data\SubmissionPresenter;
@@ -14,6 +16,7 @@ use App\Modules\Submissions\Enums\SubmissionState;
 use App\Modules\Submissions\Models\Submission;
 use App\Modules\Submissions\Models\SubmissionEvent;
 use App\Modules\Submissions\Models\SubmissionVersion;
+use App\Support\Inertia\Deferred;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -47,8 +50,8 @@ final class AssignmentWorkController extends Controller
             ->first();
 
         $state = $submission->state ?? SubmissionState::NotSubmitted;
-        $copies = app(EnsureDriveCopies::class)->handle($assignmentSection, $user);
         $due = $submission?->effectiveDueAt() ?? $assignmentSection->due_at;
+        $closed = $assignmentSection->isClosedFor($user);
 
         return Inertia::render('assignments/show', [
             'assignment' => [
@@ -65,8 +68,8 @@ final class AssignmentWorkController extends Controller
                 'course' => $assignmentSection->section->course->code.' '.$assignmentSection->section->course->title,
                 'courseSectionId' => $assignmentSection->section_id,
                 'dueAt' => $due?->toIso8601String(),
-                'closesAt' => $assignmentSection->closes_at?->toIso8601String(),
-                'closed' => $assignmentSection->isClosed(),
+                'closesAt' => $assignmentSection->closesAtFor($user)?->toIso8601String(),
+                'closed' => $closed,
             ],
             'submission' => [
                 'id' => $submission?->id,
@@ -74,13 +77,17 @@ final class AssignmentWorkController extends Controller
                 'late' => $submission?->isLate() ?? false,
                 'missing' => $submission ? $submission->isMissing() : ($due?->isPast() ?? false),
                 'canWithdraw' => $state === SubmissionState::Submitted && ($due === null || $due->isFuture()),
-                'canSubmit' => in_array($state, [SubmissionState::NotSubmitted, SubmissionState::Returned], true) && ! $assignmentSection->isClosed(),
+                'canSubmit' => in_array($state, [SubmissionState::NotSubmitted, SubmissionState::Returned], true) && ! $closed,
                 // GRD-2: only released points reach the student.
-                'grade' => $submission?->grade?->released_at ? ['points' => $submission->grade->released_points, 'releasedAt' => $submission->grade->released_at->toIso8601String()] : null,
+                'grade' => $submission?->grade?->released_at ? [
+                    'points' => $submission->grade->released_points,
+                    'releasedAt' => $submission->grade->released_at->toIso8601String(),
+                    // The rubric scores as released (snapshot), not live drafts.
+                    'rubric' => $submission->grade->released_rubric,
+                ] : null,
             ],
-            // Personal Docs copies made from the instructor's templates (spec step 2).
-            'driveCopies' => $copies,
-            'driveConnected' => (bool) $user->googleAccount?->hasDrive(),
+            // Why it came back (or was excused), shown at the top: the timeline is easy to miss.
+            'notice' => $this->notice($submission),
             'versions' => $submission ? $submission->versions()->with('attachments.file')->get()->map(fn (SubmissionVersion $v) => SubmissionPresenter::version($v))->values() : [],
             'timeline' => $submission ? $submission->events()->with('actor')->get()->map(fn (SubmissionEvent $e) => [
                 'id' => $e->id,
@@ -96,16 +103,47 @@ final class AssignmentWorkController extends Controller
                 'at' => $c->created_at->toIso8601String(),
                 'visibility' => 'private',
             ])->values() : [],
-            'publicComments' => Inertia::defer(fn () => Comment::query()
-                ->with('author')
-                ->where('commentable_type', $assignmentSection->getMorphClass())
-                ->where('commentable_id', $assignmentSection->id)
-                ->where('visibility', 'public')
-                ->orderBy('id')
-                ->get()
-                ->map(fn (Comment $c) => ['id' => $c->id, 'author' => $c->author->name ?? __('Deleted user'), 'body' => $c->body, 'at' => $c->created_at->toIso8601String(), 'visibility' => 'public'])
-                ->values()),
+            'publicComments' => Deferred::prop(fn () => app(ClassCommentsQuery::class)->for($assignmentSection)),
         ]);
+    }
+
+    /** A private comment before or after submitting: the submission row is made on first use. */
+    public function comment(Request $request, AssignmentSection $assignmentSection, EnsureSubmission $ensure, PostComment $post): RedirectResponse
+    {
+        $this->authorize('commentPrivately', $assignmentSection);
+        $data = $request->validate(['body' => ['required', 'string', 'max:5000']]);
+
+        $post->handle($ensure->handle($assignmentSection, $request->user()), $request->user(), 'private', trim($data['body']));
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Comment sent privately.')]);
+
+        return back();
+    }
+
+    /**
+     * @return array{kind: string, reason: string|null, actor: string, at: string, newDueAt: string|null}|null
+     */
+    private function notice(?Submission $submission): ?array
+    {
+        if (! $submission || ! in_array($submission->state, [SubmissionState::Returned, SubmissionState::Excused], true)) {
+            return null;
+        }
+
+        $event = $submission->events()->with('actor')->where('to_state', $submission->state->value)->latest('id')->first();
+
+        if (! $event) {
+            return null;
+        }
+
+        $newDueAt = $event->meta['new_due_at'] ?? null;
+
+        return [
+            'kind' => $submission->state->value,
+            'reason' => $event->reason,
+            'actor' => $event->actor->name ?? (string) __('System'),
+            'at' => $event->created_at->toIso8601String(),
+            'newDueAt' => is_string($newDueAt) ? $newDueAt : null,
+        ];
     }
 
     public function submit(Request $request, AssignmentSection $assignmentSection, SubmitAssignment $submit): RedirectResponse

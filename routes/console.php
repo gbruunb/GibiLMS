@@ -1,6 +1,7 @@
 <?php
 
 use App\Modules\Assignments\Actions\PublishScheduledAssignments;
+use App\Modules\Integrations\Actions\CleanUpUploads;
 use App\Modules\Notifications\Actions\SendDailyDigests;
 use App\Modules\Notifications\Actions\SendDueReminders;
 use App\Modules\Quizzes\Actions\AutoSubmitExpiredAttempts;
@@ -29,6 +30,9 @@ Schedule::call(fn () => app(SendDueReminders::class)->handle())
 
 Schedule::call(fn () => app(SendDailyDigests::class)->handle())
     ->dailyAt('18:00')->timezone('Asia/Bangkok')->name('daily-digest')->withoutOverlapping();
+
+Schedule::call(fn () => app(CleanUpUploads::class)->handle())
+    ->hourly()->name('clean-up-uploads')->withoutOverlapping();
 
 // Spec: alert the admin when the queue has waited more than 5 minutes.
 Schedule::call(function () {

@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Modules\Notifications\Enums\NotificationChannel;
 use App\Modules\Notifications\Enums\NotificationMode;
 use App\Modules\Notifications\Support\NotificationPreferences;
+use App\Modules\Notifications\Support\PushEndpoint;
+use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -25,18 +27,38 @@ final class NotificationController extends Controller
         $notifications = $request->user()->notifications()->latest()->limit(100)->get();
 
         return Inertia::render('notifications/index', [
-            'notifications' => $notifications->map(fn (DatabaseNotification $n) => [
-                'id' => $n->id,
-                'kind' => $n->data['kind'] ?? null,
-                'title' => $n->data['title'] ?? '',
-                'course' => $n->data['course'] ?? '',
-                'institution' => $n->data['institution'] ?? '',
-                'url' => $n->data['url'] ?? null,
-                'dueAt' => $n->data['due_at'] ?? null,
-                'at' => $n->created_at?->toIso8601String(),
-                'read' => $n->read_at !== null,
-            ])->values(),
+            'notifications' => $notifications->map(fn (DatabaseNotification $n) => $this->present($n))->values(),
         ]);
+    }
+
+    /** The newest few, for the panel under the bell (all of them: index). */
+    public function recent(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        return response()->json([
+            'items' => $user->notifications()->latest()->limit(6)->get()
+                ->map(fn (DatabaseNotification $n) => $this->present($n))->values(),
+            'unread' => $user->unreadNotifications()->count(),
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function present(DatabaseNotification $n): array
+    {
+        return [
+            'id' => $n->id,
+            'kind' => $n->data['kind'] ?? null,
+            'title' => $n->data['title'] ?? '',
+            'course' => $n->data['course'] ?? '',
+            'institution' => $n->data['institution'] ?? '',
+            'url' => $n->data['url'] ?? null,
+            'dueAt' => $n->data['due_at'] ?? null,
+            'at' => $n->created_at?->toIso8601String(),
+            'read' => $n->read_at !== null,
+        ];
     }
 
     /** Opens the linked work and marks the notification read (NTF-1). */
@@ -51,6 +73,8 @@ final class NotificationController extends Controller
     public function readAll(Request $request): RedirectResponse
     {
         $request->user()->unreadNotifications()->update(['read_at' => now()]);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('All notifications marked as read.')]);
 
         return back();
     }
@@ -86,7 +110,11 @@ final class NotificationController extends Controller
     public function subscribe(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'endpoint' => ['required', 'url', 'max:2000'],
+            'endpoint' => ['required', 'url:https', 'max:2000', function (string $attribute, mixed $value, Closure $fail) {
+                if (! PushEndpoint::isAllowed((string) $value)) {
+                    $fail(__('This browser\'s push service is not supported.'));
+                }
+            }],
             'keys.p256dh' => ['required', 'string'],
             'keys.auth' => ['required', 'string'],
         ]);

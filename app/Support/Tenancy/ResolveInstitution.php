@@ -36,6 +36,12 @@ final class ResolveInstitution
         abort_unless($isMember, 404);
 
         Tenancy::set($institution);
+
+        // Pages outside an institution (My work) link "Courses" here next time.
+        if ($request->hasSession()) {
+            $request->session()->put('last_institution_id', $institution->id);
+        }
+
         URL::defaults(['institution' => $institution->slug]);
         // Controllers read the institution from Tenancy; leaving the slug as a route
         // parameter would be passed into the first controller argument.

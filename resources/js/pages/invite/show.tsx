@@ -1,13 +1,16 @@
-import { Head, Link, useForm, usePage } from '@inertiajs/react';
+import { Head, Link, useForm, usePage, router } from '@inertiajs/react';
 import { MailCheck, MailX } from 'lucide-react';
-import { BareHeader } from '@/components/bare-header';
-import InputError from '@/components/input-error';
 import { AccountIndicator } from '@/components/lms/account-indicator';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { FocusCard } from '@/components/ui-kit/focus-card';
+import { notify } from '@/lib/notify';
+import { logout } from '@/routes';
 import { useT } from '@/lib/i18n';
 
 type Props = {
-    token: string;
+    /** Where "Accept" posts: the email's token link, or the bell's id link. */
+    acceptUrl: string;
     invitation: {
         email: string;
         role: 'institution_admin' | 'instructor' | 'ta' | 'student';
@@ -19,9 +22,9 @@ type Props = {
     } | null;
 };
 
-export default function InviteShow({ token, invitation }: Props) {
+export default function InviteShow({ acceptUrl, invitation }: Props) {
     const t = useT();
-    const { name, auth } = usePage().props;
+    const { auth } = usePage().props;
     const form = useForm({});
     const roles = {
         institution_admin: t('Institution admin'),
@@ -31,81 +34,82 @@ export default function InviteShow({ token, invitation }: Props) {
     };
 
     return (
-        <div className="min-h-svh">
+        <>
             <Head title={t('Invitation')} />
-            <BareHeader name={name} />
-            <main className="mx-auto max-w-md px-4 py-10 sm:py-16">
-                {invitation && invitation.usable ? (
-                    <div className="space-y-6">
-                        <MailCheck
-                            aria-hidden="true"
-                            className="size-8 text-primary"
-                            strokeWidth={1.5}
-                        />
-                        <div>
-                            <h1 className="text-2xl font-semibold">
-                                {t('You are invited as :role', {
-                                    role: roles[invitation.role],
-                                })}
-                            </h1>
-                            <p className="mt-1 text-muted-foreground">
-                                {[
-                                    invitation.course,
-                                    invitation.section,
-                                    invitation.institution,
-                                ]
-                                    .filter(Boolean)
-                                    .join(' · ')}
-                            </p>
+            {invitation && invitation.usable ? (
+                <FocusCard
+                    icon={MailCheck}
+                    title={t('You are invited as :role', {
+                        role: roles[invitation.role],
+                    })}
+                    description={
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                            {invitation.course && (
+                                <Badge>{invitation.course}</Badge>
+                            )}
+                            {invitation.section && (
+                                <Badge variant="neutral">
+                                    {invitation.section}
+                                </Badge>
+                            )}
+                            <Badge variant="outline">
+                                {invitation.institution}
+                            </Badge>
                         </div>
-                        {/* P5: the invite may be for another address than the one signed in. */}
-                        <AccountIndicator
-                            email={auth.user.email}
-                            expectedEmail={
-                                invitation.emailMatches
-                                    ? undefined
-                                    : invitation.email
+                    }
+                >
+                    {/* P5: the invite may be for another address than the one signed in. */}
+                    <AccountIndicator
+                        email={auth.user.email}
+                        expectedEmail={
+                            invitation.emailMatches
+                                ? undefined
+                                : invitation.email
+                        }
+                        onSwitch={() => router.post(logout().url)}
+                    />
+                    {invitation.emailMatches ? (
+                        <Button
+                            size="lg"
+                            className="w-full"
+                            disabled={form.processing}
+                            onClick={() =>
+                                form.post(acceptUrl, {
+                                    onError: (errors) => {
+                                        const message =
+                                            Object.values(errors)[0];
+
+                                        if (message) {
+                                            notify.error(String(message));
+                                        }
+                                    },
+                                })
                             }
-                        />
-                        <form
-                            onSubmit={(e) => {
-                                e.preventDefault();
-                                form.post(`/invite/${token}`);
-                            }}
                         >
-                            <InputError
-                                message={
-                                    (form.errors as Record<string, string>)
-                                        .token
-                                }
-                                className="mb-3"
-                            />
-                            <Button type="submit" disabled={form.processing}>
-                                {t('Accept invitation')}
-                            </Button>
-                        </form>
-                    </div>
-                ) : (
-                    <div className="space-y-4">
-                        <MailX
-                            aria-hidden="true"
-                            className="size-8 text-primary"
-                            strokeWidth={1.5}
-                        />
-                        <h1 className="text-2xl font-semibold">
-                            {t('This invitation cannot be used')}
-                        </h1>
-                        <p className="text-muted-foreground">
+                            {t('Accept invitation')}
+                        </Button>
+                    ) : (
+                        <p className="text-sm text-muted-foreground">
                             {t(
-                                'It has expired or was already accepted. Ask the person who invited you to send a new one.',
+                                'Switch to that account, then open the link in the email again.',
                             )}
                         </p>
-                        <Button variant="outline" asChild>
-                            <Link href="/">{t('Go to home')}</Link>
-                        </Button>
-                    </div>
-                )}
-            </main>
-        </div>
+                    )}
+                </FocusCard>
+            ) : (
+                <FocusCard
+                    icon={MailX}
+                    tone="danger"
+                    title={t('This invitation cannot be used')}
+                    description={t(
+                        'It has expired or was already accepted. Ask the person who invited you to send a new one.',
+                    )}
+                >
+                    <Button variant="outline" asChild>
+                        <Link href="/">{t('Go to home')}</Link>
+                    </Button>
+                </FocusCard>
+            )}
+        </>
     );
 }

@@ -14,7 +14,16 @@ import type { NavItem } from '@/types';
  * while data loads (instant visit, to-do N4). They are only links the user is
  * allowed to open, so no other page can flash (to-do N5).
  */
-export function NavMain({ items, label }: { items: NavItem[]; label: string }) {
+export function NavMain({
+    items,
+    label,
+    children,
+}: {
+    items: NavItem[];
+    label: string;
+    /** Extra menu items after the links, such as an action button. */
+    children?: React.ReactNode;
+}) {
     const { isCurrentUrl } = useCurrentUrl();
 
     return (
@@ -44,6 +53,7 @@ export function NavMain({ items, label }: { items: NavItem[]; label: string }) {
                         </SidebarMenuButton>
                     </SidebarMenuItem>
                 ))}
+                {children}
             </SidebarMenu>
         </SidebarGroup>
     );

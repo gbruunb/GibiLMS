@@ -87,11 +87,6 @@ final class LocalFileStorage implements FileStorage
         return $this->disk()->get("objects/{$key}");
     }
 
-    public function put(string $key, string $content, string $mime): void
-    {
-        $this->disk()->put("objects/{$key}", $content);
-    }
-
     public function delete(string $key): void
     {
         $this->disk()->delete("objects/{$key}");

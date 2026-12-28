@@ -1,9 +1,15 @@
 import { Deferred, Head, Link, useForm } from '@inertiajs/react';
-import { BookOpen, Plus } from 'lucide-react';
+import {
+    ArrowRight,
+    BookOpen,
+    Building2,
+    KeyRound,
+    Plus,
+    Users,
+} from 'lucide-react';
 import { useState } from 'react';
 import { EmptyState } from '@/components/feedback/empty-state';
 import { ListPageSkeleton } from '@/components/feedback/page-skeleton';
-import InputError from '@/components/input-error';
 import { PageBody, PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -17,16 +23,29 @@ import {
     DialogTrigger,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { Field } from '@/components/ui-kit/field';
 import { useT } from '@/lib/i18n';
 import { useInstitutionPath } from '@/lib/institution';
-import type { SectionSummary } from '@/types';
+import { joinDialog } from '@/lib/join-dialog';
+import type { EnrollmentRole } from '@/types';
+
+type CourseCard = {
+    id: number;
+    code: string;
+    title: string;
+    role: EnrollmentRole;
+    section_id: number;
+    archived: boolean;
+    sections: string[];
+};
 
 export default function CoursesIndex({
-    sections,
+    courses,
+    elsewhere = [],
     canCreate,
 }: {
-    sections?: SectionSummary[];
+    courses?: CourseCard[];
+    elsewhere?: { slug: string; name: string; courses: number }[];
     canCreate?: boolean;
 }) {
     const t = useT();
@@ -42,72 +61,122 @@ export default function CoursesIndex({
                     )}
                     actions={canCreate ? <CreateCourseDialog /> : null}
                 />
+                {elsewhere.length > 0 && (
+                    <nav
+                        aria-label={t('Courses in other institutions')}
+                        className="flex flex-wrap items-center gap-2 rounded-xl border bg-card px-4 py-3 text-sm shadow-xs"
+                    >
+                        <span className="text-muted-foreground">
+                            {t('Courses in other institutions')}
+                        </span>
+                        {elsewhere.map((i) => (
+                            <Link
+                                key={i.slug}
+                                href={`/u/${i.slug}/courses`}
+                                className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-medium transition-colors hover:border-primary/40 hover:bg-primary-soft hover:text-primary-soft-foreground"
+                            >
+                                <Building2
+                                    aria-hidden="true"
+                                    className="size-4"
+                                />
+                                {i.name}
+                                <Badge variant="neutral" size="sm">
+                                    {t(':count courses', { count: i.courses })}
+                                </Badge>
+                            </Link>
+                        ))}
+                    </nav>
+                )}
                 <Deferred
-                    data="sections"
+                    data="courses"
                     fallback={<ListPageSkeleton rows={3} />}
                 >
-                    <SectionList sections={sections ?? []} />
+                    <CourseList courses={courses ?? []} />
                 </Deferred>
             </PageBody>
         </>
     );
 }
 
-function SectionList({ sections }: { sections: SectionSummary[] }) {
+function CourseList({ courses }: { courses: CourseCard[] }) {
     const t = useT();
     const path = useInstitutionPath();
     const roles = {
-        instructor: t('Instructor'),
-        ta: t('Teaching assistant'),
-        student: t('Student'),
-    };
+        instructor: { label: t('Instructor'), variant: 'default' },
+        ta: { label: t('Teaching assistant'), variant: 'private' },
+        student: { label: t('Student'), variant: 'neutral' },
+    } as const;
 
-    if (sections.length === 0) {
+    if (courses.length === 0) {
         return (
-            <EmptyState
-                icon={BookOpen}
-                title={t('No courses yet')}
-                description={t(
-                    'Join a class with the code from your instructor.',
-                )}
-                action={
-                    <Button variant="outline" asChild>
-                        <Link href="/join">{t('Join a class')}</Link>
-                    </Button>
-                }
-            />
+            <div className="rounded-xl border border-dashed bg-card">
+                <EmptyState
+                    icon={BookOpen}
+                    title={t('No courses yet')}
+                    description={t(
+                        'Join a class with the code from your instructor.',
+                    )}
+                    action={
+                        <Button onClick={() => joinDialog.open()}>
+                            <KeyRound aria-hidden="true" />
+                            {t('Join a class')}
+                        </Button>
+                    }
+                />
+            </div>
         );
     }
 
     return (
-        <ul className="divide-y rounded-lg border bg-card">
-            {sections.map((s) => (
-                <li key={s.id}>
+        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {courses.map((c) => (
+                <li key={c.id}>
                     <Link
                         href={
-                            s.role === 'student'
-                                ? path(`sections/${s.id}`)
-                                : path(`courses/${s.course.id}`)
+                            c.role === 'student'
+                                ? path(`sections/${c.section_id}`)
+                                : path(`courses/${c.id}`)
                         }
-                        className="flex items-center gap-4 px-4 py-3.5 hover:bg-accent"
+                        className="group flex h-full flex-col gap-4 rounded-xl border bg-card p-5 shadow-xs transition-[border-color,box-shadow,transform] duration-150 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md active:translate-y-0 active:shadow-xs motion-reduce:transition-none"
                     >
+                        <div className="flex items-start justify-between gap-3">
+                            <span className="tabular rounded-lg bg-primary-soft px-2.5 py-1 text-sm font-semibold text-primary-soft-foreground">
+                                {c.code}
+                            </span>
+                            <div className="flex flex-wrap justify-end gap-1.5">
+                                {c.archived && (
+                                    <Badge variant="outline">
+                                        {t('Archived')}
+                                    </Badge>
+                                )}
+                                <Badge variant={roles[c.role].variant}>
+                                    {roles[c.role].label}
+                                </Badge>
+                            </div>
+                        </div>
                         <div className="min-w-0 flex-1">
-                            <p className="truncate font-medium">
-                                <span className="tabular text-muted-foreground">
-                                    {s.course.code}
-                                </span>{' '}
-                                {s.course.title}
-                            </p>
-                            <p className="text-sm text-muted-foreground">
-                                {s.name}
+                            <p className="line-clamp-2 text-lg font-semibold">
+                                {c.title}
                             </p>
                         </div>
-                        {s.archived && (
-                            <Badge variant="outline">{t('Archived')}</Badge>
-                        )}
-                        {s.role && (
-                            <Badge variant="secondary">{roles[s.role]}</Badge>
-                        )}
+                        <div className="flex items-center justify-between border-t pt-3 text-sm text-muted-foreground">
+                            <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                                <Users
+                                    aria-hidden="true"
+                                    className="size-4 shrink-0"
+                                />
+                                <span className="sr-only">{t('Sections')}</span>
+                                {c.sections.map((name) => (
+                                    <Badge key={name} variant="neutral">
+                                        {name}
+                                    </Badge>
+                                ))}
+                            </span>
+                            <ArrowRight
+                                aria-hidden="true"
+                                className="size-4 transition-transform group-hover:translate-x-0.5 group-hover:text-primary"
+                            />
+                        </div>
                     </Link>
                 </li>
             ))}
@@ -137,7 +206,7 @@ function CreateCourseDialog() {
                             onSuccess: () => setOpen(false),
                         });
                     }}
-                    className="space-y-5"
+                    className="grid gap-5"
                 >
                     <DialogHeader>
                         <DialogTitle>{t('New course')}</DialogTitle>
@@ -147,8 +216,11 @@ function CreateCourseDialog() {
                             )}
                         </DialogDescription>
                     </DialogHeader>
-                    <div className="grid gap-2">
-                        <Label htmlFor="code">{t('Course code')}</Label>
+                    <Field
+                        label={t('Course code')}
+                        htmlFor="code"
+                        error={form.errors.code}
+                    >
                         <Input
                             id="code"
                             value={form.data.code}
@@ -157,10 +229,12 @@ function CreateCourseDialog() {
                             }
                             required
                         />
-                        <InputError message={form.errors.code} />
-                    </div>
-                    <div className="grid gap-2">
-                        <Label htmlFor="title">{t('Course name')}</Label>
+                    </Field>
+                    <Field
+                        label={t('Course name')}
+                        htmlFor="title"
+                        error={form.errors.title}
+                    >
                         <Input
                             id="title"
                             value={form.data.title}
@@ -169,12 +243,12 @@ function CreateCourseDialog() {
                             }
                             required
                         />
-                        <InputError message={form.errors.title} />
-                    </div>
-                    <div className="grid gap-2">
-                        <Label htmlFor="section_name">
-                            {t('First section')}
-                        </Label>
+                    </Field>
+                    <Field
+                        label={t('First section')}
+                        htmlFor="section_name"
+                        error={form.errors.section_name}
+                    >
                         <Input
                             id="section_name"
                             value={form.data.section_name}
@@ -183,8 +257,7 @@ function CreateCourseDialog() {
                             }
                             required
                         />
-                        <InputError message={form.errors.section_name} />
-                    </div>
+                    </Field>
                     <DialogFooter>
                         <Button type="submit" disabled={form.processing}>
                             {t('Create course')}

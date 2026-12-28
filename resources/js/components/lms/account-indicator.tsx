@@ -20,10 +20,15 @@ export function AccountIndicator({
 
     if (!mismatch) {
         return (
-            <p className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
-                <CircleUserRound aria-hidden="true" className="size-4" />
-                {t('Signed in as')}{' '}
-                <span className="text-foreground">{email}</span>
+            <p className="flex min-w-0 items-center gap-2 rounded-lg bg-surface px-3 py-2 text-sm text-muted-foreground">
+                <CircleUserRound
+                    aria-hidden="true"
+                    className="size-4 shrink-0"
+                />
+                <span className="shrink-0">{t('Signed in as')}</span>
+                <span className="truncate font-semibold text-foreground">
+                    {email}
+                </span>
             </p>
         );
     }
@@ -31,7 +36,7 @@ export function AccountIndicator({
     return (
         <div
             role="alert"
-            className="flex flex-col gap-3 rounded-lg bg-status-returned-soft p-4 text-sm sm:flex-row sm:items-center"
+            className="flex flex-col gap-3 rounded-xl border border-status-returned/30 bg-status-returned-soft p-4 text-sm sm:flex-row sm:items-center"
         >
             <TriangleAlert
                 aria-hidden="true"

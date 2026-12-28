@@ -19,19 +19,23 @@ export function Comment({ comment }: { comment: CommentData }) {
     return (
         <article
             className={cn(
-                'rounded-lg p-4',
-                isPrivate ? 'bg-private-soft' : 'bg-muted',
+                'rounded-lg border p-3',
+                isPrivate
+                    ? 'border-private/20 bg-card'
+                    : 'border-border bg-card',
             )}
         >
             <header className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-                <span className="font-medium">{comment.author}</span>
+                <span className="font-semibold">{comment.author}</span>
                 <time dateTime={comment.at} className="text-muted-foreground">
                     {formatRelative(comment.at)}
                 </time>
                 <span
                     className={cn(
-                        'ml-auto inline-flex items-center gap-1',
-                        isPrivate ? 'text-private' : 'text-muted-foreground',
+                        'ml-auto inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-semibold',
+                        isPrivate
+                            ? 'bg-private-soft text-private'
+                            : 'bg-secondary text-secondary-foreground',
                     )}
                 >
                     {isPrivate ? (
@@ -45,7 +49,7 @@ export function Comment({ comment }: { comment: CommentData }) {
                     {isPrivate ? t('Private') : t('Visible to the class')}
                 </span>
             </header>
-            <p className="mt-2 text-sm whitespace-pre-line">{comment.body}</p>
+            <p className="mt-1.5 text-sm whitespace-pre-line">{comment.body}</p>
         </article>
     );
 }

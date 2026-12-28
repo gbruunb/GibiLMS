@@ -53,6 +53,8 @@ final class QuizGradingController extends Controller
         $data = $request->validate(['points' => ['required', 'numeric', 'min:0']]);
         $score->handle($answer, (string) $data['points'], $request->user());
 
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Score saved.')]);
+
         return back();
     }
 

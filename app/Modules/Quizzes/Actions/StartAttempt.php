@@ -27,6 +27,12 @@ final class StartAttempt
     public function handle(AssignmentSection $as, User $student): QuizAttempt
     {
         $settings = QuizSettings::query()->where('assignment_id', $as->assignment_id)->firstOrFail();
+
+        // An attempt on an empty quiz would be used up for nothing.
+        if (! QuizQuestion::query()->where('assignment_id', $as->assignment_id)->whereNull('superseded_at')->exists()) {
+            throw ValidationException::withMessages(['attempt' => __('This quiz has no questions yet. Try again later.')]);
+        }
+
         $submission = $this->ensure->handle($as, $student);
 
         return DB::transaction(function () use ($as, $student, $settings, $submission) {
@@ -54,8 +60,9 @@ final class StartAttempt
                 : null;
 
             // Never past the closing time.
-            if ($as->closes_at !== null && ($expires === null || $expires->greaterThan($as->closes_at))) {
-                $expires = $as->closes_at;
+            $closesAt = $as->closesAtFor($student);
+            if ($closesAt !== null && ($expires === null || $expires->greaterThan($closesAt))) {
+                $expires = $closesAt;
             }
 
             return QuizAttempt::query()->create([

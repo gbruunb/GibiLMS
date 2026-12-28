@@ -12,6 +12,7 @@ use App\Modules\Grading\Models\GradeCategory;
 use App\Modules\Grading\Models\GradeScale;
 use App\Modules\Grading\Queries\GradebookQuery;
 use App\Modules\Grading\Support\GradebookCalculator;
+use App\Support\Inertia\Deferred;
 use BcMath\Number;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -32,7 +33,7 @@ final class GradebookController extends Controller
             'course' => ['id' => $course->id, 'code' => $course->code, 'title' => $course->title, 'countMissingAsZero' => $course->countsMissingAsZero()],
             'sections' => $course->sections()->orderBy('name')->get(['id', 'name']),
             'sectionId' => $sectionId,
-            'gradebook' => Inertia::defer(fn () => $query->forCourse($course, $sectionId)),
+            'gradebook' => Deferred::prop(fn () => $query->forCourse($course, $sectionId)),
             'categories' => $course->gradeCategories()->get()->map(fn (GradeCategory $c) => ['id' => $c->id, 'name' => $c->name, 'weight' => $c->weight, 'dropLowest' => $c->drop_lowest])->values(),
             'scale' => $course->gradeScales()->get()->map(fn (GradeScale $s) => ['letter' => $s->letter, 'minPercent' => $s->min_percent])->values(),
             'can' => ['manage' => $request->user()->can('manage', $course)],
@@ -52,18 +53,29 @@ final class GradebookController extends Controller
                 return;
             }
             fwrite($out, "\u{FEFF}");
-            fputcsv($out, ['student_code', 'name', 'email', 'section', ...array_map(fn ($a) => $a['title'].' ('.($a['maxPoints'] ?? '-').')', $data['assignments']), 'percent', 'letter'], escape: '');
+            fputcsv($out, array_map(self::cell(...), ['student_code', 'name', 'email', 'section', ...array_map(fn ($a) => $a['title'].' ('.($a['maxPoints'] ?? '-').')', $data['assignments']), 'percent', 'letter']), escape: '');
 
             foreach ($data['students'] as $s) {
-                fputcsv($out, [
+                fputcsv($out, array_map(self::cell(...), [
                     $s['studentCode'], $s['name'], $s['email'], $s['section'],
                     ...array_map(fn ($a) => $s['items'][$a['id']] === null ? '' : ($s['items'][$a['id']]['state'] === 'excused' ? 'EX' : ($s['items'][$a['id']]['released'] ?? '')), $data['assignments']),
                     $s['percent'], $s['letter'],
-                ], escape: '');
+                ]), escape: '');
             }
 
             fclose($out);
-        }, "gradebook-{$course->code}.csv", ['Content-Type' => 'text/csv; charset=UTF-8']);
+        }, 'gradebook-'.preg_replace('#[/\\\\\x00-\x1f]+#', '-', $course->code).'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    /**
+     * Names and titles are typed by people. A spreadsheet runs text that starts
+     * like a formula, so it gets a quote mark in front; numbers stay numbers.
+     */
+    private static function cell(mixed $value): string
+    {
+        $text = (string) $value;
+
+        return ! is_numeric($text) && preg_match('/^\s*[=+\-@\t\r]/', $text) === 1 ? "'{$text}" : $text;
     }
 
     public function categories(Request $request, Course $course): RedirectResponse
@@ -97,6 +109,8 @@ final class GradebookController extends Controller
             GradeCategory::query()->whereIn('id', $removed)->delete();
         });
 
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Grade categories saved.')]);
+
         return back();
     }
 
@@ -116,6 +130,8 @@ final class GradebookController extends Controller
             }
         });
 
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Grade scale saved.')]);
+
         return back();
     }
 
@@ -131,6 +147,8 @@ final class GradebookController extends Controller
         ]);
         $save->handle($assignment, $data['criteria'] ?? []);
 
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Rubric saved.')]);
+
         return back();
     }
 
@@ -139,12 +157,12 @@ final class GradebookController extends Controller
     {
         $this->authorize('view', $section);
         $course = $section->course;
-        $data = $query->forCourse($course, $section->id, $request->user()->id);
+        $data = $query->forStudent($course, $section->id, $request->user()->id);
 
         return Inertia::render('grading/my-grades', [
             'section' => ['id' => $section->id, 'name' => $section->name, 'course' => ['id' => $course->id, 'code' => $course->code, 'title' => $course->title]],
             'assignments' => $data['assignments'],
-            'row' => $data['students'][0] ?? null,
+            'row' => $data['row'],
             'categories' => $data['categories'],
             'scale' => $data['scale'],
             'countMissingAsZero' => $course->countsMissingAsZero(),

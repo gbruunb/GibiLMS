@@ -3,7 +3,6 @@
 namespace App\Modules\Quizzes\Actions;
 
 use App\Models\User;
-use App\Modules\Grading\Actions\RecordDraftGrade;
 use App\Modules\Grading\Support\GradebookCalculator;
 use App\Modules\Quizzes\Events\QuizAttemptSubmitted;
 use App\Modules\Quizzes\Models\QuizAnswer;
@@ -27,7 +26,7 @@ final class SubmitAttempt
     public function __construct(
         private QuestionGraderRegistry $graders,
         private SubmissionStateMachine $machine,
-        private RecordDraftGrade $draft,
+        private RecordQuizDraft $draft,
     ) {}
 
     public function handle(QuizAttempt $attempt, ?User $actor): QuizAttempt
@@ -59,7 +58,7 @@ final class SubmitAttempt
             }
 
             $student = $submission->user;
-            $this->draft->handle($submission, self::attemptTotal($locked)->round(2)->value, $actor ?? $student, $actor === null ? 'quiz_auto_submit' : 'quiz_submit');
+            $this->draft->handle($submission, $actor ?? $student, $actor === null ? 'quiz_auto_submit' : 'quiz_submit');
 
             QuizAttemptSubmitted::dispatch($locked);
 
@@ -96,12 +95,5 @@ final class SubmitAttempt
         }
 
         return $total;
-    }
-
-    /** Auto points plus any essay points a grader gave. */
-    public static function attemptTotal(QuizAttempt $attempt): Number
-    {
-        return QuizAnswer::query()->where('attempt_id', $attempt->id)->pluck('points')
-            ->reduce(fn (Number $sum, $p) => $sum + new Number(GradebookCalculator::numeric($p) ?? '0'), new Number('0'));
     }
 }

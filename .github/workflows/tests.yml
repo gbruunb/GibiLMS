@@ -64,6 +64,10 @@ jobs:
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
 
+      # The browser tests sign in with the seeded accounts (tests/Browser/auth.spec.ts).
+      - name: Seed demo data
+        run: php artisan migrate:fresh --seed --force
+
       - name: Run browser tests
         run: npm run test:browser
 

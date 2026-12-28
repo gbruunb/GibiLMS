@@ -12,7 +12,9 @@ use App\Support\Tenancy\BelongsToInstitution;
 use Carbon\CarbonImmutable;
 use Database\Factories\SubmissionFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Attributes\UseFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -87,6 +89,18 @@ class Submission extends Model
         $submittedAt = $this->currentVersion?->submitted_at;
 
         return $due !== null && $submittedAt !== null && $submittedAt->greaterThan($due);
+    }
+
+    /**
+     * Handed in, or a quiz attempt started (quizzes have attempts, not versions).
+     *
+     * @param  Builder<Submission>  $query
+     */
+    #[Scope]
+    protected function withWork(Builder $query): void
+    {
+        $query->where(fn (Builder $q) => $q->whereNotNull('current_version_id')
+            ->orWhereExists(fn ($a) => $a->from('quiz_attempts')->whereColumn('quiz_attempts.submission_id', 'submissions.id')));
     }
 
     /**

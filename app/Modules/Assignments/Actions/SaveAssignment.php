@@ -44,7 +44,7 @@ final class SaveAssignment
     public function affectedSections(Assignment $assignment): array
     {
         return $assignment->assignmentSections()->with('section')->withCount([
-            'submissions as submitted' => fn ($q) => $q->whereNotNull('current_version_id'),
+            'submissions as submitted' => fn ($q) => $q->withWork(),
         ])->get()->map(fn ($as) => [
             'section' => $as->section->name,
             'status' => $as->status->value,

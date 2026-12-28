@@ -7,8 +7,8 @@ test('home sends guests to the login page', function () {
     $this->get(route('home'))->assertRedirect(route('login'));
 });
 
-test('home sends a user without an institution to the join page', function () {
-    $this->actingAs(User::factory()->create())->get(route('home'))->assertRedirect(route('join.show'));
+test('home sends a user without an institution to my work, which offers joining', function () {
+    $this->actingAs(User::factory()->create())->get(route('home'))->assertRedirect(route('my-work'));
 });
 
 test('home sends members to my work', function () {

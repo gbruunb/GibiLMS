@@ -2,6 +2,9 @@ import { AppContent } from '@/components/app-content';
 import { AppShell } from '@/components/app-shell';
 import { AppSidebar } from '@/components/app-sidebar';
 import { AppSidebarHeader } from '@/components/app-sidebar-header';
+import { ConfirmPasswordDialog } from '@/components/auth/confirm-password-dialog';
+import { AskDialog } from '@/components/feedback/ask-dialog';
+import { JoinDialog } from '@/components/lms/join-dialog';
 import type { AppLayoutProps } from '@/types';
 
 export default function AppSidebarLayout({
@@ -15,6 +18,9 @@ export default function AppSidebarLayout({
                 <AppSidebarHeader breadcrumbs={breadcrumbs} />
                 {children}
             </AppContent>
+            <JoinDialog />
+            <ConfirmPasswordDialog />
+            <AskDialog />
         </AppShell>
     );
 }

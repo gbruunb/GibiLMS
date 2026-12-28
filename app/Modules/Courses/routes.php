@@ -15,6 +15,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('join/{code}', [JoinController::class, 'link'])->name('join.link');
     Route::get('invite/{token}', [InvitationController::class, 'show'])->name('invite.show');
     Route::post('invite/{token}', [InvitationController::class, 'accept'])->name('invite.accept');
+    Route::get('invitations/{invitation}', [InvitationController::class, 'showMine'])->whereNumber('invitation')->name('invitations.show');
+    Route::post('invitations/{invitation}', [InvitationController::class, 'acceptMine'])->whereNumber('invitation')->name('invitations.accept');
 });
 
 Route::middleware(['auth', 'verified', 'institution'])->prefix('u/{institution}')->group(function () {
@@ -28,10 +30,15 @@ Route::middleware(['auth', 'verified', 'institution'])->prefix('u/{institution}'
     Route::post('sections/{section}/announcements', [StreamController::class, 'store'])->middleware('throttle:30,1')->name('announcements.store');
     Route::patch('announcements/{announcement}', [StreamController::class, 'pin'])->name('announcements.pin');
     Route::delete('announcements/{announcement}', [StreamController::class, 'destroy'])->name('announcements.destroy');
+    Route::get('announcements/{announcement}/thread', [StreamController::class, 'thread'])->name('announcements.thread');
+    Route::post('announcements/{announcement}/replies', [StreamController::class, 'reply'])->middleware('throttle:30,1')->name('announcements.reply');
+    Route::delete('replies/{comment}', [StreamController::class, 'destroyReply'])->name('announcements.reply.destroy');
+    Route::post('sections/{section}/stream/read', [StreamController::class, 'markRead'])->name('stream.read');
     Route::post('assignments/{assignmentSection}/comments', [StreamController::class, 'comment'])->middleware('throttle:30,1')->name('assignments.comment');
     Route::patch('sections/{section}/notifications', [SectionController::class, 'mute'])->name('sections.mute');
     Route::get('sections/{section}/members', [SectionMemberController::class, 'index'])->name('sections.members');
     Route::post('sections/{section}/invitations', [SectionMemberController::class, 'invite'])->name('sections.invite');
+    Route::delete('sections/{section}/invitations/{invitation}', [SectionMemberController::class, 'revoke'])->name('sections.invitations.revoke');
     Route::post('sections/{section}/import', [SectionMemberController::class, 'import'])->name('sections.import');
     Route::post('sections/{section}/join-code', [SectionMemberController::class, 'regenerate'])->name('sections.join-code.regenerate');
     Route::patch('sections/{section}/join-code', [SectionMemberController::class, 'toggle'])->name('sections.join-code.toggle');

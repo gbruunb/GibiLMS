@@ -4,6 +4,7 @@ namespace App\Modules\Submissions\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Submissions\Queries\MyWorkQuery;
+use App\Support\Inertia\Deferred;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -19,8 +20,8 @@ final class MyWorkController extends Controller
         $user = $request->user();
 
         return Inertia::render('my-work', [
-            'items' => Inertia::defer(fn () => $query->forStudent($user)),
-            'toReview' => Inertia::defer(fn () => $query->toReview($user)),
+            'items' => Deferred::prop(fn () => $query->forStudent($user)),
+            'toReview' => Deferred::prop(fn () => $query->toReview($user)),
         ]);
     }
 }

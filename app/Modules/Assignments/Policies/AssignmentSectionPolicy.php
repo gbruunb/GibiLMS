@@ -32,9 +32,17 @@ final class AssignmentSectionPolicy
             return Response::denyAsNotFound();
         }
 
-        return $as->isClosed()
+        return $as->isClosedFor($user)
             ? Response::deny(__('This assignment is closed. Ask your instructor if you need more time.'))
             : Response::allow();
+    }
+
+    /** A student can talk privately with the staff any time, closed or not, submitted or not. */
+    public function commentPrivately(User $user, AssignmentSection $as): Response
+    {
+        return $this->roles->role($user, $as->section_id) === EnrollmentRole::Student && $as->isVisibleToStudents()
+            ? Response::allow()
+            : Response::denyAsNotFound();
     }
 
     public function grade(User $user, AssignmentSection $as): Response

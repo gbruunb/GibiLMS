@@ -53,12 +53,13 @@ const FLAGS = {
     late: {
         label: 'Late',
         icon: Clock,
-        className: 'text-status-late',
+        className: 'border-status-late/30 bg-status-late-soft text-status-late',
     },
     missing: {
         label: 'Missing',
         icon: CircleAlert,
-        className: 'text-status-missing',
+        className:
+            'border-status-missing/30 bg-status-missing-soft text-status-missing',
     },
 } satisfies Record<string, Look>;
 
@@ -75,12 +76,12 @@ export function SubmissionStatus({
     return (
         <span
             className={cn(
-                'inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-sm font-medium',
+                'inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-semibold whitespace-nowrap',
                 look,
                 className,
             )}
         >
-            <Icon aria-hidden="true" className="size-4" />
+            <Icon aria-hidden="true" className="size-3.5" />
             {t(label)}
         </span>
     );
@@ -94,11 +95,11 @@ export function SubmissionFlag({ flag }: { flag: keyof typeof FLAGS }) {
     return (
         <span
             className={cn(
-                'inline-flex items-center gap-1 text-sm font-medium',
+                'inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs font-semibold whitespace-nowrap',
                 className,
             )}
         >
-            <Icon aria-hidden="true" className="size-4" />
+            <Icon aria-hidden="true" className="size-3.5" />
             {t(label)}
         </span>
     );

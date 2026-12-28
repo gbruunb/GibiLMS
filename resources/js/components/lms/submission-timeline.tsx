@@ -16,12 +16,12 @@ export function SubmissionTimeline({ events }: { events: TimelineEvent[] }) {
     const t = useT();
 
     return (
-        <ol className="relative space-y-5 border-l pl-5">
+        <ol className="relative space-y-4 border-l-2 border-border pl-5">
             {events.map((event) => (
                 <li key={event.id} className="relative">
                     <span
                         aria-hidden="true"
-                        className="absolute top-2 -left-[25px] size-2.5 rounded-full border-2 border-background bg-muted-foreground"
+                        className="absolute top-1.5 -left-[27px] size-3 rounded-full border-2 border-card bg-primary"
                     />
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                         <SubmissionStatus state={event.toState} />
@@ -32,7 +32,7 @@ export function SubmissionTimeline({ events }: { events: TimelineEvent[] }) {
                             {formatDateTime(event.at)}
                         </time>
                     </div>
-                    <p className="mt-1 text-sm">
+                    <p className="mt-1 text-sm text-muted-foreground">
                         {t('By :name', { name: event.actor })}
                     </p>
                     {event.reason && (

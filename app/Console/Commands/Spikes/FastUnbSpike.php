@@ -12,7 +12,6 @@ use Illuminate\Support\Facades\Http;
  * (spec "การส่งอีเมลผ่าน FastUNB"). Not used by the app itself.
  *
  *   php artisan spike:fastunb you@example.com --template=tpl_xxx
- *   php artisan spike:fastunb you@example.com --template=tpl_xxx --digest
  *   php artisan spike:fastunb you@example.com --template=tpl_xxx --retry
  *   php artisan spike:fastunb you@example.com --template=tpl_xxx --bulk=other@example.com
  */
@@ -21,7 +20,6 @@ final class FastUnbSpike extends Command
     protected $signature = 'spike:fastunb
         {email : Recipient for the test}
         {--template= : Template ID to send with}
-        {--digest : Send a Markdown list in the items variable}
         {--retry : Send the same request twice to see whether a retry duplicates the email}
         {--bulk= : Comma separated extra recipients to try /send/bulk}
         {--status= : Only look up the status of this message_id}';
@@ -78,25 +76,29 @@ final class FastUnbSpike extends Command
     }
 
     /**
+     * Every variable any GibiLMS template uses (docs/fastunb-templates.md), so
+     * one command tries all eight templates. Values mimic what the app sends.
+     *
      * @return array<string, string>
      */
     private function variables(): array
     {
-        $variables = [
+        $url = rtrim((string) config('app.url'), '/');
+
+        return [
+            'verify_url' => $url.'/email/verify',
+            'reset_url' => $url.'/reset-password/test',
+            'invite_url' => $url.'/invitations/test',
             'course_name' => 'CS101 การเขียนโปรแกรมเบื้องต้น',
             'institution_name' => 'มหาวิทยาลัยทดสอบ',
             'assignment_title' => 'รายงานบทที่ 3',
-            'due_at' => '25 ธ.ค. 2569 23:59',
-            'assignment_url' => config('app.url').'/my-work',
+            'due_at' => '25/12/2026 23:59',
+            'assignment_url' => $url.'/my-work',
+            'summary_date' => '23 ธันวาคม 2026',
+            'todo_url' => $url.'/my-work',
+            // Same shape as SendDailyDigests: one "- course: title" line per item.
+            'items' => "- CS101 การเขียนโปรแกรมเบื้องต้น: รายงานบทที่ 3\n- MA102 แคลคูลัส 1: แบบฝึกหัด 5\n- EN201 การเขียนภาษาอังกฤษ: Essay",
         ];
-
-        if ($this->option('digest')) {
-            $variables['summary_date'] = '23 ธ.ค. 2569';
-            $variables['todo_url'] = config('app.url').'/my-work';
-            $variables['items'] = "- **CS101** รายงานบทที่ 3 ส่ง 25 ธ.ค.\n- **MA102** แบบฝึกหัด 5 ส่ง 26 ธ.ค.\n- **EN201** Essay ส่ง 28 ธ.ค.";
-        }
-
-        return $variables;
     }
 
     /**

@@ -8,6 +8,7 @@ use App\Modules\Courses\Models\Course;
 use App\Modules\Courses\Models\CourseModule;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Inertia\Inertia;
 
 final class ModuleController extends Controller
 {
@@ -15,6 +16,8 @@ final class ModuleController extends Controller
     {
         $this->authorize('manage', $course);
         $modules->handle($course, $request->validate(['title' => ['required', 'string', 'max:255']])['title']);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Unit added.')]);
 
         return back();
     }
@@ -24,6 +27,8 @@ final class ModuleController extends Controller
         $this->authorize('manage', $course);
         abort_unless($module->course_id === $course->id, 404);
         $module->update($request->validate(['title' => ['required', 'string', 'max:255']]));
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Unit renamed.')]);
 
         return back();
     }
@@ -56,6 +61,8 @@ final class ModuleController extends Controller
         $this->authorize('manage', $course);
         abort_unless($module->course_id === $course->id, 404);
         $modules->delete($module);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Unit deleted. Its materials and work moved to Not in a unit.')]);
 
         return back();
     }

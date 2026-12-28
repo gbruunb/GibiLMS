@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Support\Tenancy\TenantDB;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
@@ -17,10 +16,6 @@ final class HomeController extends Controller
 
         if ($user === null) {
             return redirect()->route('login');
-        }
-
-        if (! $user->is_platform_admin && TenantDB::membershipIds($user) === []) {
-            return redirect()->route('join.show');
         }
 
         return redirect()->route('my-work');

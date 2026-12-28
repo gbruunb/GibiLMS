@@ -1,23 +1,23 @@
 import { Head } from '@inertiajs/react';
 import AppearanceTabs from '@/components/appearance-tabs';
 import Heading from '@/components/heading';
+import { useT } from '@/lib/i18n';
 import { edit as editAppearance } from '@/routes/appearance';
 
 export default function Appearance() {
+    const t = useT();
+
     return (
         <>
-            <Head title="Appearance settings" />
-
-            <h1 className="sr-only">Appearance settings</h1>
-
-            <div className="space-y-6">
+            <Head title={t('Appearance')} />
+            <section className="space-y-5">
                 <Heading
                     variant="small"
-                    title="Appearance settings"
-                    description="Update the appearance settings for your account"
+                    title={t('Appearance')}
+                    description={t('Light, dark, or follow your device.')}
                 />
                 <AppearanceTabs />
-            </div>
+            </section>
         </>
     );
 }

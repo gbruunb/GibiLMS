@@ -8,12 +8,9 @@ use App\Modules\Assignments\Models\AssignmentSection;
 use App\Modules\Courses\Events\AnnouncementPosted;
 use App\Modules\Courses\Models\Enrollment;
 use App\Modules\Grading\Events\GradesReleased;
-use App\Modules\Integrations\Events\SnapshotFailed;
-use App\Modules\Integrations\Models\Attachment;
 use App\Modules\Notifications\Notifications\LmsNotification;
 use App\Modules\Submissions\Enums\Transition;
 use App\Modules\Submissions\Events\SubmissionStateChanged;
-use App\Modules\Submissions\Models\SubmissionVersion;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Notification;
 
@@ -64,23 +61,9 @@ final class SendLmsNotifications
             title: mb_strimwidth($post->body, 0, 80, '...'),
             course: $section->course->code.' '.$section->course->title,
             institution: $section->institution->name,
-            url: route('sections.show', ['institution' => $section->institution->slug, 'section' => $section->id]),
+            url: route('sections.show', ['institution' => $section->institution->slug, 'section' => $section->id, 'tab' => 'announcement']),
             sectionId: $section->id,
         ));
-    }
-
-    /** Spec: tell the student when a Drive snapshot finally fails; the work still counts. */
-    public function snapshotFailed(SnapshotFailed $event): void
-    {
-        $attachment = Attachment::query()->where('file_id', $event->file->id)->first();
-        $version = $attachment?->attachable;
-
-        if (! $version instanceof SubmissionVersion) {
-            return;
-        }
-
-        $submission = $version->submission;
-        $this->notify([$submission->user], $this->make($submission->assignmentSection, 'snapshot_failed'));
     }
 
     public function make(AssignmentSection $as, string $kind, ?string $dueAt = null): LmsNotification

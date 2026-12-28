@@ -2,6 +2,7 @@
 
 namespace App\Modules\Courses\Actions;
 
+use App\Models\User;
 use App\Modules\Courses\Models\Invitation;
 use App\Modules\Courses\Models\Section;
 use App\Modules\Notifications\Channels\FastUnbChannel;
@@ -19,7 +20,7 @@ final class CreateInvitation
     /**
      * @param  'institution_admin'|'instructor'|'ta'|'student'  $role
      */
-    public function handle(string $email, string $role, ?Section $section = null, ?int $invitedBy = null): Invitation
+    public function handle(string $email, string $role, ?Section $section = null, ?int $invitedBy = null, ?string $studentCode = null, ?string $name = null): Invitation
     {
         $token = Str::random(40);
         $email = Str::lower(trim($email));
@@ -27,6 +28,8 @@ final class CreateInvitation
         $invitation = Invitation::query()->create([
             'section_id' => $section?->id,
             'email' => $email,
+            'student_code' => $studentCode,
+            'name' => $name,
             'role' => $role,
             'token_hash' => hash('sha256', $token),
             'invited_by' => $invitedBy,
@@ -40,6 +43,13 @@ final class CreateInvitation
             institutionName: (string) $institution?->name,
             inviteUrl: route('invite.show', ['token' => $token]),
         ));
+
+        // Someone who already has an account also sees it in the bell.
+        $user = User::query()->where('email', $email)->first();
+
+        if ($user !== null) {
+            app(NotifyInvitations::class)->handle($user, $invitation->load(['section.course', 'institution']));
+        }
 
         return $invitation;
     }

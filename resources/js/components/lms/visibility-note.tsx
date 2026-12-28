@@ -6,8 +6,8 @@ export function VisibilityNote() {
     const t = useT();
 
     return (
-        <p className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
-            <Lock aria-hidden="true" className="size-4" />
+        <p className="flex items-center justify-center gap-1.5 text-xs font-medium text-muted-foreground">
+            <Lock aria-hidden="true" className="size-3.5" />
             {t('Only the instructor and TAs see this')}
         </p>
     );

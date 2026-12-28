@@ -8,34 +8,12 @@ export type EnrollmentRole = 'instructor' | 'ta' | 'student';
 
 export type PublishStatus = 'draft' | 'scheduled' | 'published';
 
-export type SectionSummary = {
-    id: number;
-    name: string;
-    course: { id: number; code: string; title: string };
-    role: EnrollmentRole | null;
-    archived: boolean;
-};
-
 export type AttachmentData = {
     id: number;
-    kind: 'file' | 'drive' | 'link';
+    kind: 'file' | 'link';
     title: string;
     url: string | null;
     size: number | null;
-    driveUrl: string | null;
-    driveMode: 'view' | 'copy' | null;
-    fileId: number | null;
-    /** Submitted Drive files: pending, ready or failed. */
-    snapshot: string | null;
-    snapshotError: string | null;
-};
-
-export type DriveCopyData = {
-    id: number;
-    title: string;
-    status: 'pending' | 'ready' | 'failed';
-    url: string | null;
-    error: string | null;
 };
 
 export type WorkItem = {

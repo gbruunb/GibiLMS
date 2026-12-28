@@ -1,8 +1,8 @@
 import { Form } from '@inertiajs/react';
+import { TriangleAlert } from 'lucide-react';
 import { useRef } from 'react';
 import ProfileController from '@/actions/App/Http/Controllers/Settings/ProfileController';
 import Heading from '@/components/heading';
-import InputError from '@/components/input-error';
 import PasswordInput from '@/components/password-input';
 import { Button } from '@/components/ui/button';
 import {
@@ -11,102 +11,103 @@ import {
     DialogContent,
     DialogDescription,
     DialogFooter,
+    DialogHeader,
     DialogTitle,
     DialogTrigger,
 } from '@/components/ui/dialog';
-import { Label } from '@/components/ui/label';
+import { Field } from '@/components/ui-kit/field';
+import { useT } from '@/lib/i18n';
 
-export default function DeleteUser() {
+/** Irreversible, so the button is red and the dialog says what is lost first. */
+export default function DeleteUser({ blocked }: { blocked: string | null }) {
+    const t = useT();
     const passwordInput = useRef<HTMLInputElement>(null);
 
     return (
-        <div className="space-y-6">
+        <section className="space-y-4 border-destructive/30!">
             <Heading
                 variant="small"
-                title="Delete account"
-                description="Delete your account and all of its resources"
+                title={t('Delete account')}
+                description={
+                    blocked ??
+                    t(
+                        'Your account and everything in it is removed for good. This cannot be undone.',
+                    )
+                }
             />
-            <div className="space-y-4 rounded-lg border border-red-100 bg-red-50 p-4 dark:border-red-200/10 dark:bg-red-700/10">
-                <div className="relative space-y-0.5 text-red-600 dark:text-red-100">
-                    <p className="font-medium">Warning</p>
-                    <p className="text-sm">
-                        Please proceed with caution, this cannot be undone.
-                    </p>
-                </div>
-
+            {!blocked && (
                 <Dialog>
                     <DialogTrigger asChild>
                         <Button
                             variant="destructive"
                             data-test="delete-user-button"
                         >
-                            Delete account
+                            {t('Delete account')}
                         </Button>
                     </DialogTrigger>
                     <DialogContent>
-                        <DialogTitle>
-                            Are you sure you want to delete your account?
-                        </DialogTitle>
-                        <DialogDescription>
-                            Once your account is deleted, all of its resources
-                            and data will also be permanently deleted. Please
-                            enter your password to confirm you would like to
-                            permanently delete your account.
-                        </DialogDescription>
+                        <DialogHeader>
+                            <span className="mb-1 flex size-11 items-center justify-center rounded-xl bg-destructive-soft text-destructive-foreground">
+                                <TriangleAlert
+                                    aria-hidden="true"
+                                    className="size-5"
+                                />
+                            </span>
+                            <DialogTitle>
+                                {t('Delete your account?')}
+                            </DialogTitle>
+                            <DialogDescription>
+                                {t(
+                                    'Your profile and your sign-in methods are deleted for good. Enter your password to confirm.',
+                                )}
+                            </DialogDescription>
+                        </DialogHeader>
 
                         <Form
                             {...ProfileController.destroy.form()}
-                            options={{
-                                preserveScroll: true,
-                            }}
+                            options={{ preserveScroll: true }}
                             onError={() => passwordInput.current?.focus()}
                             resetOnSuccess
-                            className="space-y-6"
+                            className="grid gap-5"
                         >
                             {({ resetAndClearErrors, processing, errors }) => (
                                 <>
-                                    <div className="grid gap-2">
-                                        <Label
-                                            htmlFor="password"
-                                            className="sr-only"
-                                        >
-                                            Password
-                                        </Label>
-
+                                    <Field
+                                        label={t('Password')}
+                                        htmlFor="delete-password"
+                                        error={errors.password}
+                                    >
                                         <PasswordInput
-                                            id="password"
+                                            id="delete-password"
                                             name="password"
                                             ref={passwordInput}
-                                            placeholder="Password"
                                             autoComplete="current-password"
+                                            aria-invalid={
+                                                errors.password
+                                                    ? true
+                                                    : undefined
+                                            }
                                         />
+                                    </Field>
 
-                                        <InputError message={errors.password} />
-                                    </div>
-
-                                    <DialogFooter className="gap-2">
+                                    <DialogFooter>
                                         <DialogClose asChild>
                                             <Button
-                                                variant="secondary"
+                                                variant="ghost"
                                                 onClick={() =>
                                                     resetAndClearErrors()
                                                 }
                                             >
-                                                Cancel
+                                                {t('Cancel')}
                                             </Button>
                                         </DialogClose>
-
                                         <Button
                                             variant="destructive"
+                                            type="submit"
                                             disabled={processing}
-                                            asChild
+                                            data-test="confirm-delete-user-button"
                                         >
-                                            <button
-                                                type="submit"
-                                                data-test="confirm-delete-user-button"
-                                            >
-                                                Delete account
-                                            </button>
+                                            {t('Delete account')}
                                         </Button>
                                     </DialogFooter>
                                 </>
@@ -114,7 +115,7 @@ export default function DeleteUser() {
                         </Form>
                     </DialogContent>
                 </Dialog>
-            </div>
-        </div>
+            )}
+        </section>
     );
 }

@@ -3,6 +3,7 @@
 namespace App\Modules\Assignments\Actions;
 
 use App\Modules\Assignments\Models\Assignment;
+use App\Modules\Assignments\Models\Material;
 use App\Modules\Courses\Models\Course;
 use App\Modules\Courses\Models\CourseModule;
 use Illuminate\Support\Facades\DB;
@@ -50,6 +51,7 @@ final class ManageModules
     {
         DB::transaction(function () use ($module) {
             Assignment::query()->where('module_id', $module->id)->update(['module_id' => null]);
+            Material::query()->where('module_id', $module->id)->update(['module_id' => null]);
             $module->delete();
         });
     }

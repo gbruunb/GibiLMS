@@ -1,12 +1,22 @@
-import { Head, Link, router } from '@inertiajs/react';
-import { Megaphone, Pencil } from 'lucide-react';
+import { Head, Link, router, useRemember } from '@inertiajs/react';
+import {
+    AlarmClock,
+    ClipboardCheck,
+    Inbox,
+    Megaphone,
+    Pencil,
+} from 'lucide-react';
 import { useState } from 'react';
 import {
     SubmissionFlag,
     SubmissionStatus,
 } from '@/components/lms/submission-status';
+import { ClassComments } from '@/components/lms/class-comments';
+import type { CommentData } from '@/components/lms/comment';
 import type { SubmissionState } from '@/components/lms/submission-status';
+import { DueDate } from '@/components/lms/due-date';
 import { PageBody, PageHeader } from '@/components/page-header';
+import { Badge } from '@/components/ui/badge';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -22,14 +32,18 @@ import {
     Table,
     TableBody,
     TableCell,
-    TableHead,
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { SortableHead } from '@/components/ui-kit/sortable-head';
+import { StatCard } from '@/components/ui-kit/stat-card';
+import { TableSearch } from '@/components/ui-kit/table-search';
 import { formatDateTime } from '@/lib/datetime';
 import { formatPoints } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { useInstitutionPath } from '@/lib/institution';
+import { matchesSearch, useTableSort } from '@/lib/table-sort';
 
 export type PublicationData = {
     id: number;
@@ -45,6 +59,8 @@ export type PublicationData = {
 type Row = {
     id: number;
     name: string;
+    email: string;
+    studentCode: string | null;
     state: SubmissionState;
     late: boolean;
     missing: boolean;
@@ -60,6 +76,7 @@ type Props = {
         skipped: { id: number; name: string; reason: string }[];
     };
     can: { release: boolean; manage: boolean };
+    publicComments?: CommentData[];
 };
 
 /** Everyone in the section with status and grade, and release with a preview (GRD-4). */
@@ -68,13 +85,39 @@ export default function GradingIndex({
     rows,
     releasePreview,
     can,
+    publicComments,
 }: Props) {
     const t = useT();
     const path = useInstitutionPath();
     const [confirm, setConfirm] = useState(false);
+    const [filter, setFilter] = useState<'all' | 'grade' | 'missing'>('all');
     const submitted = rows.filter(
         (r) => r.state !== 'not_submitted' && r.state !== 'excused',
     ).length;
+    const toGrade = rows.filter((r) => r.state === 'submitted');
+    const missing = rows.filter((r) => r.missing);
+    const released = rows.filter((r) => r.released !== null).length;
+    const [query, setQuery] = useRemember('', `grading-${publication.id}-q`);
+    const inFilter =
+        filter === 'grade' ? toGrade : filter === 'missing' ? missing : rows;
+    const {
+        sorted: shown,
+        sort,
+        toggle,
+    } = useTableSort(
+        inFilter.filter((r) =>
+            matchesSearch(query, r.name, r.email, r.studentCode),
+        ),
+        {
+            name: (r) => r.name,
+            status: (r) => statusRank(r),
+            submittedAt: (r) => r.submittedAt,
+            draft: (r) => (r.draft === null ? null : Number(r.draft)),
+            released: (r) => (r.released === null ? null : Number(r.released)),
+        },
+        { key: 'name', dir: 'asc' },
+        `grading-${publication.id}-sort`,
+    );
 
     return (
         <>
@@ -82,7 +125,23 @@ export default function GradingIndex({
             <PageBody>
                 <PageHeader
                     title={publication.title}
-                    description={`${publication.course} · ${publication.section}${publication.dueAt ? ` · ${t('Due')} ${formatDateTime(publication.dueAt)}` : ''}`}
+                    eyebrow={
+                        <>
+                            <span className="truncate">
+                                {publication.course}
+                            </span>
+                            <Badge variant="neutral" size="sm">
+                                {publication.section}
+                            </Badge>
+                        </>
+                    }
+                    meta={
+                        publication.dueAt ? (
+                            <DueDate at={publication.dueAt} />
+                        ) : (
+                            <Badge variant="neutral">{t('No due date')}</Badge>
+                        )
+                    }
                     back={{
                         href: path(`courses/${publication.courseId}`),
                         label: publication.course,
@@ -101,58 +160,187 @@ export default function GradingIndex({
                                     </Link>
                                 </Button>
                             )}
-                            {can.release && (
-                                <Button
-                                    onClick={() => setConfirm(true)}
-                                    disabled={
-                                        releasePreview.release.length === 0
-                                    }
-                                >
-                                    <Megaphone aria-hidden="true" />
-                                    {t('Release grades')}{' '}
-                                    <span className="tabular">
-                                        ({releasePreview.release.length})
-                                    </span>
-                                </Button>
-                            )}
+                            {/* Shown only when there is something to release. */}
+                            {can.release &&
+                                releasePreview.release.length === 0 && (
+                                    <p className="self-center text-sm text-muted-foreground">
+                                        {t('No draft grades to release yet.')}
+                                    </p>
+                                )}
+                            {can.release &&
+                                releasePreview.release.length > 0 && (
+                                    <Button onClick={() => setConfirm(true)}>
+                                        <Megaphone aria-hidden="true" />
+                                        {t('Release grades')}{' '}
+                                        <span className="tabular">
+                                            ({releasePreview.release.length})
+                                        </span>
+                                    </Button>
+                                )}
                         </>
                     }
                 />
 
-                <p className="tabular text-sm text-muted-foreground">
-                    {t(':submitted of :total submitted', {
-                        submitted,
-                        total: rows.length,
-                    })}
-                </p>
+                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                    <StatCard
+                        label={t('Submitted')}
+                        value={`${submitted}/${rows.length}`}
+                        icon={Inbox}
+                        tone="neutral"
+                    />
+                    <StatCard
+                        label={t('To grade')}
+                        value={toGrade.length}
+                        icon={ClipboardCheck}
+                        tone={toGrade.length > 0 ? 'primary' : 'neutral'}
+                    />
+                    <StatCard
+                        label={t('Released')}
+                        value={released}
+                        icon={Megaphone}
+                        tone="success"
+                    />
+                    <StatCard
+                        label={t('Missing')}
+                        value={missing.length}
+                        icon={AlarmClock}
+                        tone={missing.length > 0 ? 'danger' : 'neutral'}
+                    />
+                </div>
 
-                <div className="overflow-x-auto rounded-lg border bg-card">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <ToggleGroup
+                        type="single"
+                        variant="outline"
+                        value={filter}
+                        onValueChange={(v) =>
+                            v && setFilter(v as typeof filter)
+                        }
+                        aria-label={t('Show')}
+                    >
+                        <ToggleGroupItem value="all">
+                            {t('Everyone')}
+                            <Badge
+                                variant="neutral"
+                                size="sm"
+                                className="tabular"
+                            >
+                                {rows.length}
+                            </Badge>
+                        </ToggleGroupItem>
+                        <ToggleGroupItem value="grade">
+                            {t('To grade')}
+                            <Badge
+                                variant="neutral"
+                                size="sm"
+                                className="tabular"
+                            >
+                                {toGrade.length}
+                            </Badge>
+                        </ToggleGroupItem>
+                        <ToggleGroupItem value="missing">
+                            {t('Missing')}
+                            <Badge
+                                variant="neutral"
+                                size="sm"
+                                className="tabular"
+                            >
+                                {missing.length}
+                            </Badge>
+                        </ToggleGroupItem>
+                    </ToggleGroup>
+                    <TableSearch
+                        value={query}
+                        onChange={setQuery}
+                        label={t('Search students')}
+                        placeholder={t('Name, email or student code')}
+                    />
+                </div>
+
+                <div className="overflow-hidden rounded-xl border bg-card shadow-xs">
                     <Table>
                         <TableHeader>
                             <TableRow>
-                                <TableHead>{t('Student')}</TableHead>
-                                <TableHead>{t('Status')}</TableHead>
-                                <TableHead>{t('Submitted at')}</TableHead>
-                                <TableHead className="text-right">
+                                <SortableHead
+                                    sortKey="name"
+                                    sort={sort}
+                                    onSort={toggle}
+                                >
+                                    {t('Student')}
+                                </SortableHead>
+                                <SortableHead
+                                    sortKey="status"
+                                    sort={sort}
+                                    onSort={toggle}
+                                >
+                                    {t('Status')}
+                                </SortableHead>
+                                <SortableHead
+                                    sortKey="submittedAt"
+                                    sort={sort}
+                                    onSort={toggle}
+                                >
+                                    {t('Submitted at')}
+                                </SortableHead>
+                                <SortableHead
+                                    sortKey="draft"
+                                    sort={sort}
+                                    onSort={toggle}
+                                    align="right"
+                                >
                                     {t('Draft')}
-                                </TableHead>
-                                <TableHead className="text-right">
+                                </SortableHead>
+                                <SortableHead
+                                    sortKey="released"
+                                    sort={sort}
+                                    onSort={toggle}
+                                    align="right"
+                                >
                                     {t('Released')}
-                                </TableHead>
+                                </SortableHead>
                             </TableRow>
                         </TableHeader>
                         <TableBody>
-                            {rows.map((r) => (
-                                <TableRow key={r.id}>
+                            {shown.length === 0 && (
+                                <TableRow>
+                                    <TableCell
+                                        colSpan={5}
+                                        className="py-10 text-center text-muted-foreground"
+                                    >
+                                        {query.trim() !== ''
+                                            ? t(
+                                                  'No student matches ":query".',
+                                                  {
+                                                      query: query.trim(),
+                                                  },
+                                              )
+                                            : t('Nobody in this list.')}
+                                    </TableCell>
+                                </TableRow>
+                            )}
+                            {shown.map((r) => (
+                                <TableRow
+                                    key={r.id}
+                                    className="cursor-pointer"
+                                    onClick={() =>
+                                        router.visit(
+                                            path(`submissions/${r.id}/grade`),
+                                        )
+                                    }
+                                >
                                     <TableCell>
                                         <Link
                                             href={path(
                                                 `submissions/${r.id}/grade`,
                                             )}
-                                            className="font-medium hover:underline"
+                                            className="font-semibold hover:text-primary"
+                                            onClick={(e) => e.stopPropagation()}
                                         >
                                             {r.name}
                                         </Link>
+                                        <p className="tabular text-xs text-muted-foreground">
+                                            {r.studentCode ?? r.email}
+                                        </p>
                                     </TableCell>
                                     <TableCell>
                                         <div className="flex flex-wrap items-center gap-2">
@@ -182,6 +370,11 @@ export default function GradingIndex({
                     </Table>
                 </div>
 
+                <ClassComments
+                    publicationId={publication.id}
+                    publicComments={publicComments}
+                />
+
                 <AlertDialog open={confirm} onOpenChange={setConfirm}>
                     <AlertDialogContent>
                         <AlertDialogHeader>
@@ -197,7 +390,7 @@ export default function GradingIndex({
                             </AlertDialogDescription>
                         </AlertDialogHeader>
                         {releasePreview.skipped.length > 0 && (
-                            <div className="max-h-48 overflow-y-auto rounded-md border p-3 text-sm">
+                            <div className="max-h-48 overflow-y-auto rounded-lg border bg-surface p-3 text-sm">
                                 <p className="font-medium">
                                     {t('Not released (:count)', {
                                         count: releasePreview.skipped.length,
@@ -235,5 +428,25 @@ export default function GradingIndex({
                 </AlertDialog>
             </PageBody>
         </>
+    );
+}
+
+/** Status order for sorting: work to grade first, then missing, then the rest. */
+function statusRank(r: Row): number {
+    if (r.state === 'submitted') {
+        return 0;
+    }
+
+    if (r.missing) {
+        return 1;
+    }
+
+    return (
+        (
+            { not_submitted: 2, returned: 3, graded: 4, excused: 5 } as Record<
+                string,
+                number
+            >
+        )[r.state] ?? 6
     );
 }

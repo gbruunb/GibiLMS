@@ -32,22 +32,27 @@ export function InstitutionSwitcher() {
                             size="lg"
                             className="data-[state=open]:bg-sidebar-accent"
                         >
-                            <div className="flex size-8 shrink-0 items-center justify-center rounded-md border bg-background text-primary">
+                            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
                                 <Building2
                                     aria-hidden="true"
-                                    className="size-4"
+                                    className="size-[18px]"
                                 />
                             </div>
-                            <div className="grid min-w-0 flex-1 text-left text-sm leading-tight">
+                            <div className="grid min-w-0 flex-1 text-left text-sm leading-normal">
                                 <span className="truncate font-semibold">
-                                    {shown?.name ?? t('All institutions')}
+                                    {shown?.name ??
+                                        (memberships.length === 0
+                                            ? 'GibiLMS'
+                                            : t('All institutions'))}
                                 </span>
                                 <span className="truncate text-xs text-muted-foreground">
                                     {memberships.length > 1
                                         ? t(':count institutions', {
                                               count: memberships.length,
                                           })
-                                        : 'GibiLMS'}
+                                        : memberships.length === 0
+                                          ? t('Not in a class yet')
+                                          : 'GibiLMS'}
                                 </span>
                             </div>
                             {memberships.length > 1 && (

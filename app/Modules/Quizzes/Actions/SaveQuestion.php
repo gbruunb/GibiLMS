@@ -6,6 +6,7 @@ use App\Modules\Assignments\Models\Assignment;
 use App\Modules\Grading\Support\GradebookCalculator;
 use App\Modules\Quizzes\Enums\QuestionType;
 use App\Modules\Quizzes\Models\QuizAttempt;
+use App\Modules\Quizzes\Models\QuizOption;
 use App\Modules\Quizzes\Models\QuizQuestion;
 use BcMath\Number;
 use Illuminate\Support\Facades\DB;
@@ -25,7 +26,7 @@ final class SaveQuestion
     }
 
     /**
-     * @param  array{type: string, prompt: string, points: string|float, image_file_id?: int|null, options?: list<array{label: string, is_correct?: bool}>, accepted_answers?: list<string>}  $data
+     * @param  array{type: string, prompt: string, points: string|float, image_file_id?: int|null, options?: list<array{id?: int|null, label: string, is_correct?: bool}>, accepted_answers?: list<string>}  $data
      * @return array{question: QuizQuestion, revised: bool}
      */
     public function handle(Assignment $quiz, array $data, ?QuizQuestion $existing = null): array
@@ -55,9 +56,11 @@ final class SaveQuestion
                 'accepted_answers' => $type === QuestionType::ShortText ? array_values(array_filter(array_map('trim', $data['accepted_answers'] ?? []))) : null,
             ])->save();
 
+            // Read before the old rows go: the same choice keeps its key.
+            $options = $this->withKeys($this->options($type, $data), $type, $existing);
             $question->options()->delete();
-            foreach ($this->options($type, $data) as $position => $option) {
-                $question->options()->create(['label' => $option['label'], 'is_correct' => (bool) ($option['is_correct'] ?? false), 'position' => $position]);
+            foreach ($options as $position => $option) {
+                $question->options()->create(['option_key' => $option['option_key'], 'label' => $option['label'], 'is_correct' => (bool) ($option['is_correct'] ?? false), 'position' => $position]);
             }
 
             $this->syncPoints($quiz);
@@ -90,7 +93,7 @@ final class SaveQuestion
 
     /**
      * @param  array<string, mixed>  $data
-     * @return list<array{label: string, is_correct?: bool}>
+     * @return list<array{id?: int|null, label: string, is_correct?: bool}>
      */
     private function options(QuestionType $type, array $data): array
     {
@@ -100,8 +103,34 @@ final class SaveQuestion
             return [['label' => __('True'), 'is_correct' => $trueIsCorrect], ['label' => __('False'), 'is_correct' => ! $trueIsCorrect]];
         }
 
-        /** @var list<array{label: string, is_correct?: bool}> */
+        /** @var list<array{id?: int|null, label: string, is_correct?: bool}> */
         return $type->hasOptions() ? array_values($data['options'] ?? []) : [];
+    }
+
+    /**
+     * Gives each choice the key it had in the version being edited: by its id,
+     * else by the same text (true/false: by place). New choices get a new key.
+     *
+     * @param  list<array{id?: int|null, label: string, is_correct?: bool}>  $options
+     * @return list<array{option_key: string, label: string, is_correct?: bool}>
+     */
+    private function withKeys(array $options, QuestionType $type, ?QuizQuestion $existing): array
+    {
+        $old = $existing?->options()->orderBy('position')->get() ?? collect();
+        $byPlace = $type === QuestionType::TrueFalse && $existing?->type === QuestionType::TrueFalse;
+        $keys = [];
+
+        foreach ($options as $position => $option) {
+            $match = $byPlace ? $old->get($position) : $old->firstWhere('id', $option['id'] ?? null);
+            $keys[$position] = $match !== null && ! in_array($match->option_key, $keys, true) ? $match->option_key : null;
+        }
+
+        foreach ($options as $position => $option) {
+            $keys[$position] ??= $old->first(fn (QuizOption $o) => $o->label === $option['label'] && ! in_array($o->option_key, $keys, true))->option_key
+                ?? (string) Str::uuid();
+        }
+
+        return array_map(fn (array $option, int $position) => [...$option, 'option_key' => $keys[$position]], $options, array_keys($options));
     }
 
     /**

@@ -1,10 +1,15 @@
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm } from '@inertiajs/react';
 import {
+    ChevronDown,
     ChevronLeft,
     ChevronRight,
     CircleSlash,
+    History,
+    Info,
+    Lock,
     RotateCcw,
     Save,
+    Send,
 } from 'lucide-react';
 import { useState } from 'react';
 import { AttachmentList } from '@/components/lms/attachment-list';
@@ -20,7 +25,10 @@ import type { SubmissionState } from '@/components/lms/submission-status';
 import { SubmissionTimeline } from '@/components/lms/submission-timeline';
 import type { TimelineEvent } from '@/components/lms/submission-timeline';
 import { PageBody, PageHeader } from '@/components/page-header';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Field } from '@/components/ui-kit/field';
 import {
     Dialog,
     DialogContent,
@@ -35,6 +43,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { formatDateTime } from '@/lib/datetime';
 import { formatPoints } from '@/lib/format';
 import { useT } from '@/lib/i18n';
+import { notifyFirstError } from '@/lib/notify';
 import { useInstitutionPath } from '@/lib/institution';
 import type { AttachmentData } from '@/types';
 import type { PublicationData } from './index';
@@ -99,11 +108,37 @@ export default function GradingShow(props: Props) {
 
     return (
         <>
-            <Head title={`${submission.student} · ${publication.title}`} />
+            <Head title={`${publication.title} (${submission.student})`} />
             <PageBody>
                 <PageHeader
                     title={submission.student}
-                    description={`${publication.title} · ${publication.section}`}
+                    eyebrow={
+                        <>
+                            <span className="truncate">
+                                {publication.title}
+                            </span>
+                            <Badge variant="neutral" size="sm">
+                                {publication.section}
+                            </Badge>
+                        </>
+                    }
+                    meta={
+                        <>
+                            <SubmissionStatus state={submission.state} />
+                            {submission.missing && (
+                                <SubmissionFlag flag="missing" />
+                            )}
+                            {submission.late && <SubmissionFlag flag="late" />}
+                            {submission.dueAt && (
+                                <DueDate at={submission.dueAt} />
+                            )}
+                            {submission.hasOverride && (
+                                <Badge variant="warning">
+                                    {t('(personal due date)')}
+                                </Badge>
+                            )}
+                        </>
+                    }
                     back={{
                         href: path(`publications/${publication.id}/grading`),
                         label: t('All students'),
@@ -111,12 +146,15 @@ export default function GradingShow(props: Props) {
                     actions={
                         <nav
                             aria-label={t('Students')}
-                            className="flex items-center gap-2"
+                            className="flex items-center gap-1 rounded-lg border bg-card p-1 shadow-xs"
                         >
                             <Button
                                 variant="outline"
                                 size="icon"
-                                disabled={!nav.previous}
+                                className={
+                                    nav.previous ? undefined : 'invisible'
+                                }
+                                aria-hidden={!nav.previous || undefined}
                                 asChild={!!nav.previous}
                                 aria-label={t('Previous student')}
                             >
@@ -132,13 +170,14 @@ export default function GradingShow(props: Props) {
                                     <ChevronLeft aria-hidden="true" />
                                 )}
                             </Button>
-                            <span className="tabular text-sm text-muted-foreground">
+                            <span className="tabular min-w-14 px-1 text-center text-sm font-semibold">
                                 {nav.position} / {nav.total}
                             </span>
                             <Button
                                 variant="outline"
                                 size="icon"
-                                disabled={!nav.next}
+                                className={nav.next ? undefined : 'invisible'}
+                                aria-hidden={!nav.next || undefined}
                                 asChild={!!nav.next}
                                 aria-label={t('Next student')}
                             >
@@ -158,24 +197,8 @@ export default function GradingShow(props: Props) {
                     }
                 />
 
-                <div className="grid gap-8 lg:grid-cols-[1fr_22rem]">
+                <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_24rem]">
                     <div className="space-y-6">
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                            <SubmissionStatus state={submission.state} />
-                            {submission.missing && (
-                                <SubmissionFlag flag="missing" />
-                            )}
-                            {submission.late && <SubmissionFlag flag="late" />}
-                            {submission.dueAt && (
-                                <DueDate at={submission.dueAt} />
-                            )}
-                            {submission.hasOverride && (
-                                <span className="text-sm text-muted-foreground">
-                                    {t('(personal due date)')}
-                                </span>
-                            )}
-                        </div>
-
                         {props.quizAttempts && (
                             <section
                                 aria-labelledby="attempts-title"
@@ -192,22 +215,30 @@ export default function GradingShow(props: Props) {
                                         {t('Not started yet.')}
                                     </p>
                                 ) : (
-                                    <ul className="divide-y rounded-lg border bg-card">
+                                    <ul className="divide-y overflow-hidden rounded-xl border bg-card shadow-xs">
                                         {props.quizAttempts.map((a) => (
                                             <li key={a.id}>
                                                 <Link
                                                     href={path(
                                                         `quiz-attempts/${a.id}/grade`,
                                                     )}
-                                                    className="flex items-center justify-between px-4 py-3 text-sm hover:bg-accent"
+                                                    className="flex items-center justify-between gap-3 px-4 py-3 text-sm transition-colors hover:bg-accent/70 active:bg-accent"
                                                 >
-                                                    <span>
-                                                        {t('Attempt :n', {
-                                                            n: a.number,
-                                                        })}
-                                                        {a.submittedAt
-                                                            ? ` · ${formatDateTime(a.submittedAt)}`
-                                                            : ` · ${t('In progress')}`}
+                                                    <span className="grid">
+                                                        <span className="font-medium">
+                                                            {t('Attempt :n', {
+                                                                n: a.number,
+                                                            })}
+                                                        </span>
+                                                        <span className="text-xs text-muted-foreground">
+                                                            {a.submittedAt
+                                                                ? formatDateTime(
+                                                                      a.submittedAt,
+                                                                  )
+                                                                : t(
+                                                                      'In progress',
+                                                                  )}
+                                                        </span>
                                                     </span>
                                                     <span className="tabular">
                                                         {t(
@@ -230,27 +261,31 @@ export default function GradingShow(props: Props) {
                         {props.quizAttempts ? null : current ? (
                             <section
                                 aria-labelledby="work-title"
-                                className="space-y-3 rounded-lg border bg-card p-5"
+                                className="space-y-4 rounded-xl border bg-card p-5 shadow-xs"
                             >
                                 <h2
                                     id="work-title"
-                                    className="flex flex-wrap items-baseline gap-x-3 font-semibold"
+                                    className="flex flex-wrap items-center gap-2 font-semibold"
                                 >
-                                    {t('Version :n', { n: current.number })}
+                                    <Badge>
+                                        {t('Version :n', { n: current.number })}
+                                    </Badge>
                                     <span className="tabular text-sm font-normal text-muted-foreground">
-                                        {formatDateTime(current.submittedAt)} ·{' '}
-                                        {current.receiptCode}
+                                        {formatDateTime(current.submittedAt)}
                                     </span>
+                                    <Badge
+                                        variant="outline"
+                                        className="tabular ml-auto"
+                                    >
+                                        {current.receiptCode}
+                                    </Badge>
                                 </h2>
                                 {current.text && (
-                                    <p className="text-sm whitespace-pre-line">
+                                    <p className="rounded-lg bg-surface p-3 text-sm whitespace-pre-line">
                                         {current.text}
                                     </p>
                                 )}
-                                <AttachmentList
-                                    items={current.attachments}
-                                    staff
-                                />
+                                <AttachmentList items={current.attachments} />
                                 {versions.length > 1 && (
                                     <p className="text-sm text-muted-foreground">
                                         {t(
@@ -261,34 +296,51 @@ export default function GradingShow(props: Props) {
                                 )}
                             </section>
                         ) : (
-                            <p className="rounded-lg bg-muted p-4 text-sm">
+                            <div className="rounded-xl border border-dashed bg-card p-8 text-center text-sm text-muted-foreground">
                                 {t('Nothing submitted yet.')}
-                            </p>
+                            </div>
                         )}
 
                         <section
                             aria-labelledby="comments-title"
-                            className="space-y-3"
+                            className="space-y-3 rounded-xl border border-private/25 bg-private-soft p-4"
                         >
-                            <h2 id="comments-title" className="font-semibold">
+                            <h2
+                                id="comments-title"
+                                className="flex items-center gap-2 font-semibold text-private"
+                            >
+                                <Lock aria-hidden="true" className="size-4" />
                                 {t('Private comments')}
                             </h2>
-                            {props.comments.map((c) => (
+                            <CommentForm submissionId={submission.id} />
+                            {/* Newest first under the box, so the box stays in place. */}
+                            {[...props.comments].reverse().map((c) => (
                                 <Comment key={c.id} comment={c} />
                             ))}
-                            <CommentForm submissionId={submission.id} />
                         </section>
                     </div>
 
-                    <aside className="space-y-6">
+                    <aside className="space-y-4 lg:sticky lg:top-20 lg:self-start">
                         <GradePanel {...props} />
                         <Actions {...props} />
-                        <section className="space-y-3">
-                            <h2 className="font-semibold">
-                                {t('Status history')}
-                            </h2>
-                            <SubmissionTimeline events={props.timeline} />
-                        </section>
+                        <details className="group rounded-xl border bg-card shadow-xs">
+                            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 p-4 font-semibold">
+                                <span className="flex items-center gap-2">
+                                    <History
+                                        aria-hidden="true"
+                                        className="size-4 text-muted-foreground"
+                                    />
+                                    {t('Status history')}
+                                </span>
+                                <ChevronDown
+                                    aria-hidden="true"
+                                    className="size-4 text-muted-foreground transition-transform group-open:rotate-180"
+                                />
+                            </summary>
+                            <div className="border-t p-4">
+                                <SubmissionTimeline events={props.timeline} />
+                            </div>
+                        </details>
                     </aside>
                 </div>
             </PageBody>
@@ -296,7 +348,7 @@ export default function GradingShow(props: Props) {
     );
 }
 
-function GradePanel({ publication, submission, rubric }: Props) {
+function GradePanel({ publication, submission, rubric, nav }: Props) {
     const t = useT();
     const path = useInstitutionPath();
     const points = useForm({ points: submission.draft ?? '' });
@@ -312,11 +364,26 @@ function GradePanel({ publication, submission, rubric }: Props) {
     return (
         <section
             aria-labelledby="grade-title"
-            className="space-y-4 rounded-lg border bg-card p-5"
+            className="space-y-4 rounded-xl border bg-card p-5 shadow-sm"
         >
-            <h2 id="grade-title" className="font-semibold">
-                {t('Grade')}
-            </h2>
+            <div className="flex items-center justify-between gap-2">
+                <h2 id="grade-title" className="text-lg font-semibold">
+                    {t('Grade')}
+                </h2>
+                <div className="flex gap-1.5">
+                    <Badge variant="neutral" className="tabular">
+                        {t('Draft')} {formatPoints(submission.draft)}
+                    </Badge>
+                    <Badge
+                        variant={
+                            submission.released !== null ? 'success' : 'outline'
+                        }
+                        className="tabular"
+                    >
+                        {t('Released')} {formatPoints(submission.released)}
+                    </Badge>
+                </div>
+            </div>
             {rubric.length > 0 ? (
                 <form
                     className="space-y-3"
@@ -375,11 +442,22 @@ function GradePanel({ publication, submission, rubric }: Props) {
                 </form>
             ) : (
                 <form
-                    className="space-y-2"
+                    className="space-y-3"
                     onSubmit={(e) => {
                         e.preventDefault();
+                        // "Save and next" keeps the grader in one flow: one click per student.
+                        const goNext =
+                            (e.nativeEvent as SubmitEvent).submitter?.dataset
+                                .next === '1' && nav.next !== null;
                         points.put(path(`submissions/${submission.id}/grade`), {
                             preserveScroll: true,
+                            onSuccess: () => {
+                                if (goNext) {
+                                    router.visit(
+                                        path(`submissions/${nav.next}/grade`),
+                                    );
+                                }
+                            },
                         });
                     }}
                 >
@@ -388,37 +466,48 @@ function GradePanel({ publication, submission, rubric }: Props) {
                             max: formatPoints(publication.maxPoints),
                         })}
                     </Label>
-                    <div className="flex gap-2">
-                        <Input
-                            id="points"
-                            type="number"
-                            min="0"
-                            step="0.5"
-                            inputMode="decimal"
-                            value={points.data.points}
-                            onChange={(e) =>
-                                points.setData('points', e.target.value)
-                            }
-                        />
-                        <Button type="submit" disabled={points.processing}>
+                    <Input
+                        id="points"
+                        type="number"
+                        min="0"
+                        step="0.5"
+                        inputMode="decimal"
+                        className="tabular h-12 text-xl font-semibold"
+                        value={points.data.points}
+                        onChange={(e) =>
+                            points.setData('points', e.target.value)
+                        }
+                        aria-invalid={points.errors.points ? true : undefined}
+                    />
+                    <InputError message={points.errors.points} />
+                    {/* "Save and next" comes first in the DOM, so Enter in the field triggers it
+                        (implicit submission uses the first submit button); CSS shows it on the right. */}
+                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+                        {nav.next !== null && (
+                            <Button
+                                type="submit"
+                                data-next="1"
+                                className="sm:order-2 lg:order-none xl:order-2"
+                                disabled={points.processing}
+                            >
+                                {t('Save and next')}
+                                <ChevronRight aria-hidden="true" />
+                            </Button>
+                        )}
+                        <Button
+                            type="submit"
+                            variant="outline"
+                            className="sm:order-1 lg:order-none xl:order-1"
+                            disabled={points.processing}
+                        >
                             <Save aria-hidden="true" />
                             {t('Save draft')}
                         </Button>
                     </div>
-                    <InputError message={points.errors.points} />
                 </form>
             )}
-            <dl className="tabular grid grid-cols-2 gap-2 text-sm">
-                <dt className="text-muted-foreground">{t('Draft')}</dt>
-                <dd className="text-right font-medium">
-                    {formatPoints(submission.draft)}
-                </dd>
-                <dt className="text-muted-foreground">{t('Released')}</dt>
-                <dd className="text-right font-medium">
-                    {formatPoints(submission.released)}
-                </dd>
-            </dl>
-            <p className="text-sm text-muted-foreground">
+            <p className="flex gap-2 rounded-lg bg-surface p-3 text-xs text-muted-foreground">
+                <Info aria-hidden="true" className="size-4 shrink-0" />
                 {t(
                     'Students only see released grades. Release from the list of all students.',
                 )}
@@ -453,7 +542,7 @@ function Actions({ submission, can }: Props) {
     };
 
     return (
-        <section className="space-y-2">
+        <section className="grid gap-2 rounded-xl border bg-card p-4 shadow-xs">
             {canReturn && (
                 <Button
                     variant="outline"
@@ -468,7 +557,7 @@ function Actions({ submission, can }: Props) {
             )}
             {can.excuse && submission.state !== 'excused' && (
                 <Button
-                    variant="ghost"
+                    variant="outline"
                     className="w-full"
                     onClick={() => setDialog('excuse')}
                 >
@@ -519,10 +608,11 @@ function Actions({ submission, can }: Props) {
                     </DialogHeader>
                     <div className="space-y-4">
                         {(dialog === 'return' || dialog === 'unexcuse') && (
-                            <div className="grid gap-2">
-                                <Label htmlFor="due_at">
-                                    {t('New due date')}
-                                </Label>
+                            <Field
+                                label={t('New due date')}
+                                htmlFor="due_at"
+                                error={errors.due_at}
+                            >
                                 <Input
                                     id="due_at"
                                     type="datetime-local"
@@ -532,15 +622,17 @@ function Actions({ submission, can }: Props) {
                                     }
                                     required={dialog === 'return'}
                                 />
-                                <InputError message={errors.due_at} />
-                            </div>
+                            </Field>
                         )}
-                        <div className="grid gap-2">
-                            <Label htmlFor="reason">
-                                {dialog === 'return'
+                        <Field
+                            label={
+                                dialog === 'return'
                                     ? t('Note to the student (optional)')
-                                    : t('Reason')}
-                            </Label>
+                                    : t('Reason')
+                            }
+                            htmlFor="reason"
+                            error={errors.reason}
+                        >
                             <Textarea
                                 id="reason"
                                 rows={3}
@@ -550,17 +642,15 @@ function Actions({ submission, can }: Props) {
                                 }
                                 required={dialog !== 'return'}
                             />
-                            <InputError message={errors.reason} />
-                        </div>
+                        </Field>
                         {dialog === 'unexcuse' && (
-                            <label className="flex items-center gap-2 text-sm">
-                                <input
-                                    type="checkbox"
+                            <label className="flex items-center gap-2.5 text-sm">
+                                <Checkbox
                                     checked={form.data.confirm_missing}
-                                    onChange={(e) =>
+                                    onCheckedChange={(v) =>
                                         form.setData(
                                             'confirm_missing',
-                                            e.target.checked,
+                                            v === true,
                                         )
                                     }
                                 />
@@ -606,6 +696,7 @@ function CommentForm({ submissionId }: { submissionId: number }) {
                 form.post(path(`submissions/${submissionId}/comments`), {
                     preserveScroll: true,
                     onSuccess: () => form.reset(),
+                    onError: notifyFirstError,
                 });
             }}
         >
@@ -618,12 +709,15 @@ function CommentForm({ submissionId }: { submissionId: number }) {
                 value={form.data.body}
                 onChange={(e) => form.setData('body', e.target.value)}
                 placeholder={t('Feedback only this student sees')}
+                aria-invalid={!!form.errors.body || undefined}
             />
+            <InputError message={form.errors.body} />
             <Button
                 size="sm"
                 type="submit"
                 disabled={form.data.body.trim() === ''}
             >
+                <Send aria-hidden="true" />
                 {t('Send privately')}
             </Button>
         </form>

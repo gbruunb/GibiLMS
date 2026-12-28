@@ -41,18 +41,10 @@ final class SubmissionPresenter
                 'title' => $a->title ?? $a->file->original_name ?? $a->url,
                 'url' => match (true) {
                     $a->kind === 'link' => $a->url,
-                    // Drive template shown "view only": open it in Drive.
-                    $a->kind === 'drive' && $a->drive_mode !== null => $a->file?->driveUrl(),
-                    // Submitted Drive file: the snapshot, once it exists.
                     $a->file !== null && $a->file->isReady() => route('files.download', ['file' => $a->file->id]),
                     default => null,
                 },
                 'size' => $a->file?->size,
-                'driveUrl' => $a->file?->driveUrl(),
-                'driveMode' => $a->drive_mode,
-                'fileId' => $a->file?->id,
-                'snapshot' => $a->kind === 'drive' && $a->drive_mode === null ? $a->file?->status : null,
-                'snapshotError' => $a->kind === 'drive' && $a->drive_mode === null ? $a->file?->snapshot_error : null,
             ];
         }
 

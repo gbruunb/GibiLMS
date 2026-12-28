@@ -17,12 +17,36 @@ export type UploadedFile = { id: number; name: string; size: number };
 
 export class UploadError extends Error {}
 
+/** The connection dropped (offline, Wi-Fi lost): choosing the file again resumes. */
+export class UploadNetworkError extends UploadError {}
+
+/** File storage has no room left: only an administrator can fix it. */
+export class UploadStorageFullError extends UploadError {}
+
+/** S3-style storage says it is out of space (507, or an error code in the XML body). */
+function storageFull(status: number, body: string): boolean {
+    return (
+        status === 507 ||
+        /<Code>(QuotaExceeded|InsufficientStorage|StorageQuotaExceeded)<\/Code>/.test(
+            body,
+        )
+    );
+}
+
 const RESUME_KEY = 'gibilms.uploads';
 
-function csrfToken(): string {
+export function csrfToken(): string {
     const match = document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]+)/);
 
     return match ? decodeURIComponent(match[1]) : '';
+}
+
+async function send(url: string, init: RequestInit): Promise<Response> {
+    try {
+        return await fetch(url, init);
+    } catch {
+        throw new UploadNetworkError('network');
+    }
 }
 
 async function api<T>(
@@ -31,7 +55,7 @@ async function api<T>(
         headers?: Record<string, string>;
     } = {},
 ): Promise<T> {
-    const response = await fetch(url, {
+    const response = await send(url, {
         ...init,
         credentials: 'same-origin',
         headers: {
@@ -50,15 +74,19 @@ async function api<T>(
         };
         const first = body.errors ? Object.values(body.errors)[0]?.[0] : null;
 
-        throw new UploadError(
-            first ?? body.message ?? `HTTP ${response.status}`,
-        );
+        const message = first ?? body.message ?? `HTTP ${response.status}`;
+
+        // The server words these for people (StorageUnavailable).
+        throw response.status === 507
+            ? new UploadStorageFullError(message)
+            : new UploadError(message);
     }
 
     return (await response.json()) as T;
 }
 
-function fingerprint(file: File): string {
+/** Same file chosen again (name, size, date): the key for resuming. */
+export function fingerprint(file: File): string {
     return `${file.name}:${file.size}:${file.lastModified}`;
 }
 
@@ -89,18 +117,45 @@ function writeResume(key: string, id: number | null): void {
     }
 }
 
-async function putPart(url: string, blob: Blob): Promise<string> {
+/** One part, reporting bytes as they go so the bar moves inside a part too. */
+function putOnce(
+    url: string,
+    blob: Blob,
+    onBytes: (loaded: number) => void,
+): Promise<string> {
+    return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('PUT', url);
+        xhr.upload.onprogress = (event) => onBytes(event.loaded);
+        xhr.onload = () => {
+            if (xhr.status >= 200 && xhr.status < 300) {
+                resolve(
+                    (xhr.getResponseHeader('ETag') ?? '').replaceAll('"', ''),
+                );
+            } else if (storageFull(xhr.status, xhr.responseText)) {
+                reject(new UploadStorageFullError('storage-full'));
+            } else {
+                reject(new UploadError(`HTTP ${xhr.status}`));
+            }
+        };
+        xhr.onerror = () => reject(new UploadNetworkError('network'));
+        xhr.send(blob);
+    });
+}
+
+async function putPart(
+    url: string,
+    blob: Blob,
+    onBytes: (loaded: number) => void,
+): Promise<string> {
     for (let attempt = 1; ; attempt++) {
         try {
-            const response = await fetch(url, { method: 'PUT', body: blob });
-
-            if (!response.ok) {
-                throw new UploadError(`HTTP ${response.status}`);
-            }
-
-            return (response.headers.get('ETag') ?? '').replaceAll('"', '');
+            return await putOnce(url, blob, onBytes);
         } catch (error) {
-            if (attempt >= 4) {
+            onBytes(0);
+
+            // Trying again will not make room.
+            if (attempt >= 4 || error instanceof UploadStorageFullError) {
                 throw error;
             }
 
@@ -136,20 +191,29 @@ export async function uploadFile(
     writeResume(key, session.id);
 
     const done = new Map(session.uploaded.map((p) => [p.number, p.etag]));
-    onProgress(done.size / session.parts.length);
+    const partSize = session.partSize;
+    const sizeOf = (number: number) =>
+        Math.min(partSize, file.size - (number - 1) * partSize);
+    // Bytes already stored count from the start, so a resume starts where it stopped.
+    let stored = [...done.keys()].reduce((sum, n) => sum + sizeOf(n), 0);
+    const report = (inFlight: number) =>
+        onProgress(Math.min(1, (stored + inFlight) / Math.max(file.size, 1)));
+    report(0);
 
     for (const part of session.parts) {
         if (done.has(part.number)) {
             continue;
         }
 
-        const start = (part.number - 1) * session.partSize;
+        const start = (part.number - 1) * partSize;
         const etag = await putPart(
             part.url,
-            file.slice(start, start + session.partSize),
+            file.slice(start, start + partSize),
+            report,
         );
         done.set(part.number, etag);
-        onProgress(done.size / session.parts.length);
+        stored += sizeOf(part.number);
+        report(0);
     }
 
     const result = await api<UploadedFile>(
@@ -165,4 +229,37 @@ export async function uploadFile(
     writeResume(key, null);
 
     return result;
+}
+
+/**
+ * Words for a failed upload: what happened and what to do, never a bare
+ * status code. `t` is the page's translator.
+ */
+export function uploadErrorMessage(
+    error: unknown,
+    t: (key: string) => string,
+): string {
+    if (error instanceof UploadStorageFullError) {
+        return error.message === 'storage-full'
+            ? t(
+                  "The system's file storage is full. Contact your system administrator.",
+              )
+            : error.message;
+    }
+
+    if (error instanceof UploadNetworkError) {
+        return t(
+            'Connection lost. Choose the same file again to continue from where it stopped.',
+        );
+    }
+
+    if (
+        error instanceof Error &&
+        error.message &&
+        !/^HTTP \d+$/.test(error.message)
+    ) {
+        return error.message;
+    }
+
+    return t('The file could not be uploaded. Try again.');
 }

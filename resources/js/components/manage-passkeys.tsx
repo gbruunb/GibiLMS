@@ -1,4 +1,5 @@
 import { router } from '@inertiajs/react';
+import { useT } from '@/lib/i18n';
 import { KeyRound } from 'lucide-react';
 import { destroy } from '@/actions/Laravel/Passkeys/Http/Controllers/PasskeyRegistrationController';
 import Heading from '@/components/heading';
@@ -12,20 +13,25 @@ export type Props = {
 };
 
 const EmptyState = () => {
+    const t = useT();
+
     return (
         <div className="p-8 text-center">
-            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-muted">
-                <KeyRound className="h-7 w-7 text-muted-foreground" />
+            <div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-xl bg-primary-soft">
+                <KeyRound className="size-6 text-primary-soft-foreground" />
             </div>
-            <p className="font-medium">No passkeys yet</p>
+            <p className="font-semibold">{t('No passkeys yet')}</p>
             <p className="mt-1 text-sm text-muted-foreground">
-                Add a passkey to sign in without a password
+                {t(
+                    'Add one to sign in with your fingerprint or face instead of a password.',
+                )}
             </p>
         </div>
     );
 };
 
 export default function ManagePasskeys(props: Props) {
+    const t = useT();
     const passkeys = props.passkeys ?? [];
 
     const handleDelete = (id: number, onError: () => void) => {
@@ -44,14 +50,16 @@ export default function ManagePasskeys(props: Props) {
     }
 
     return (
-        <div className="space-y-6">
+        <section className="space-y-5">
             <Heading
                 variant="small"
-                title="Passkeys"
-                description="Manage your passkeys for passwordless sign-in"
+                title={t('Passkeys')}
+                description={t(
+                    'Sign in with your device lock (fingerprint, face or PIN) instead of a password.',
+                )}
             />
 
-            <div className="overflow-hidden rounded-lg border border-border">
+            <div className="divide-y overflow-hidden rounded-lg border">
                 {passkeys.length > 0 ? (
                     passkeys.map((passkey) => (
                         <PasskeyItem
@@ -66,6 +74,6 @@ export default function ManagePasskeys(props: Props) {
             </div>
 
             <PasskeyRegistration onSuccess={handleRegisterSuccess} />
-        </div>
+        </section>
     );
 }

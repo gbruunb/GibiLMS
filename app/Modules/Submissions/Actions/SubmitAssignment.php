@@ -4,7 +4,6 @@ namespace App\Modules\Submissions\Actions;
 
 use App\Models\User;
 use App\Modules\Assignments\Models\AssignmentSection;
-use App\Modules\Integrations\Actions\PrepareDriveSnapshots;
 use App\Modules\Integrations\Models\File;
 use App\Modules\Submissions\Enums\SubmissionState;
 use App\Modules\Submissions\Enums\Transition;
@@ -26,7 +25,6 @@ final class SubmitAssignment
     public function __construct(
         private SubmissionStateMachine $machine,
         private EnsureSubmission $ensure,
-        private PrepareDriveSnapshots $snapshots,
     ) {}
 
     /**
@@ -51,8 +49,8 @@ final class SubmitAssignment
             throw ValidationException::withMessages(['files' => __('A file is missing. Upload it again before submitting.')]);
         }
 
-        // Drive files are snapshotted after submit; uploads must be complete first (SUB-6).
-        if ($files->contains(fn (File $f) => ! $f->isReady() && ! $f->isFromDrive())) {
+        // Uploads must be complete first (SUB-6).
+        if ($files->contains(fn (File $f) => ! $f->isReady())) {
             throw ValidationException::withMessages(['files' => __('Wait until every file finishes uploading, then submit.')]);
         }
 
@@ -61,12 +59,12 @@ final class SubmitAssignment
             throw ValidationException::withMessages(['empty' => __('Nothing is attached. Submit anyway?')]);
         }
 
-        $driveFiles = $files->filter(fn (File $f) => $f->isFromDrive());
-        $revisions = $this->snapshots->readRevisions($driveFiles, $student);
         $submission = $this->ensure->handle($as, $student);
-        $transition = $submission->state === SubmissionState::Returned ? Transition::Resubmit : Transition::Submit;
 
-        return DB::transaction(function () use ($submission, $transition, $student, $submittedAt, $text, $files, $links, $revisions) {
+        return DB::transaction(function () use ($submission, $student, $submittedAt, $text, $files, $links) {
+            // Locked first: a double click numbers its versions one after the other.
+            $submission = Submission::query()->lockForUpdate()->findOrFail($submission->id);
+            $transition = $submission->state === SubmissionState::Returned ? Transition::Resubmit : Transition::Submit;
             $number = (int) SubmissionVersion::query()->where('submission_id', $submission->id)->max('number') + 1;
 
             $version = SubmissionVersion::query()->create([
@@ -79,14 +77,6 @@ final class SubmitAssignment
 
             $position = 0;
             foreach ($files as $file) {
-                if ($file->isFromDrive()) {
-                    // A fresh record per version, so each version keeps its own snapshot (P4).
-                    $snapshot = $this->snapshots->handle($file, $revisions[$file->id]);
-                    $version->attachments()->create(['kind' => 'drive', 'file_id' => $snapshot->id, 'title' => $file->original_name, 'position' => $position++]);
-
-                    continue;
-                }
-
                 $version->attachments()->create(['kind' => 'file', 'file_id' => $file->id, 'title' => $file->original_name, 'position' => $position++]);
             }
             foreach ($links as $link) {

@@ -1,4 +1,4 @@
-import { Label } from '@/components/ui/label';
+import { Field } from '@/components/ui-kit/field';
 import {
     Select,
     SelectContent,
@@ -27,8 +27,7 @@ export function ModuleAndCategory({
 
     return (
         <>
-            <div className="grid gap-2">
-                <Label htmlFor="module">{t('Unit')}</Label>
+            <Field label={t('Unit')} htmlFor="module">
                 <Select
                     value={form.data.module_id}
                     onValueChange={(v) => form.setData('module_id', v)}
@@ -47,9 +46,8 @@ export function ModuleAndCategory({
                         ))}
                     </SelectContent>
                 </Select>
-            </div>
-            <div className="grid gap-2">
-                <Label htmlFor="category">{t('Grade category')}</Label>
+            </Field>
+            <Field label={t('Grade category')} htmlFor="category">
                 <Select
                     value={form.data.category_id}
                     onValueChange={(v) => form.setData('category_id', v)}
@@ -66,7 +64,7 @@ export function ModuleAndCategory({
                         ))}
                     </SelectContent>
                 </Select>
-            </div>
+            </Field>
         </>
     );
 }

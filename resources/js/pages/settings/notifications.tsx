@@ -1,16 +1,10 @@
 import { Head, useForm } from '@inertiajs/react';
-import { BellRing } from 'lucide-react';
+import { Bell, BellRing, Mail, Smartphone } from 'lucide-react';
 import { useState } from 'react';
 import Heading from '@/components/heading';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Label } from '@/components/ui/label';
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/components/ui/select';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useT } from '@/lib/i18n';
 import { notify } from '@/lib/notify';
 
@@ -106,10 +100,12 @@ export default function NotificationSettings({
         }
     };
 
+    const icons = { in_app: Bell, email: Mail, push: Smartphone } as const;
+
     return (
         <>
             <Head title={t('Notification settings')} />
-            <div className="space-y-8">
+            <section className="space-y-5">
                 <Heading
                     variant="small"
                     title={t('Notifications')}
@@ -118,7 +114,7 @@ export default function NotificationSettings({
                     )}
                 />
                 <form
-                    className="max-w-md space-y-5"
+                    className="space-y-4"
                     onSubmit={(e) => {
                         e.preventDefault();
                         form.put('/settings/notifications', {
@@ -126,61 +122,79 @@ export default function NotificationSettings({
                         });
                     }}
                 >
-                    {channels.map(([key, label]) => (
-                        <div key={key} className="grid gap-2">
-                            <Label htmlFor={`ch-${key}`}>{label}</Label>
-                            <Select
-                                value={form.data[key]}
-                                onValueChange={(v) =>
-                                    form.setData(key, v as Mode)
-                                }
-                            >
-                                <SelectTrigger id={`ch-${key}`}>
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {(key === 'email'
-                                        ? ([
-                                              'instant',
-                                              'digest',
-                                              'off',
-                                          ] as Mode[])
-                                        : (['instant', 'off'] as Mode[])
-                                    ).map((m) => (
-                                        <SelectItem key={m} value={m}>
-                                            {labels[m]}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                        </div>
-                    ))}
-                    <Button type="submit" disabled={form.processing}>
+                    {/* One click per choice: segmented buttons instead of dropdowns. */}
+                    <ul className="divide-y overflow-hidden rounded-lg border">
+                        {channels.map(([key, label]) => {
+                            const Icon = icons[key];
+                            const modes: Mode[] =
+                                key === 'email'
+                                    ? ['instant', 'digest', 'off']
+                                    : ['instant', 'off'];
+
+                            return (
+                                <li
+                                    key={key}
+                                    className="flex flex-wrap items-center gap-3 p-3"
+                                >
+                                    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-muted-foreground">
+                                        <Icon
+                                            aria-hidden="true"
+                                            className="size-4"
+                                        />
+                                    </span>
+                                    <span
+                                        id={`ch-${key}`}
+                                        className="min-w-28 flex-1 font-medium"
+                                    >
+                                        {label}
+                                    </span>
+                                    <ToggleGroup
+                                        type="single"
+                                        size="sm"
+                                        aria-labelledby={`ch-${key}`}
+                                        value={form.data[key]}
+                                        onValueChange={(v) =>
+                                            v && form.setData(key, v as Mode)
+                                        }
+                                    >
+                                        {modes.map((m) => (
+                                            <ToggleGroupItem key={m} value={m}>
+                                                {labels[m]}
+                                            </ToggleGroupItem>
+                                        ))}
+                                    </ToggleGroup>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                    <Button
+                        type="submit"
+                        disabled={form.processing || !form.isDirty}
+                    >
                         {t('Save')}
                     </Button>
                 </form>
-                {pushKey && (
-                    <div className="max-w-md space-y-2">
-                        <h3 className="font-medium">
-                            {t('Push on this device')}
-                        </h3>
-                        {subscribed ? (
-                            <p className="text-sm text-muted-foreground">
-                                {t(
-                                    'This account receives push notifications on at least one device.',
-                                )}
-                            </p>
-                        ) : null}
-                        <Button
-                            variant="outline"
-                            onClick={() => void enablePush()}
-                        >
-                            <BellRing aria-hidden="true" />
-                            {t('Turn on push for this device')}
-                        </Button>
+            </section>
+            {pushKey && (
+                <section className="space-y-4">
+                    <div className="flex items-start justify-between gap-3">
+                        <Heading
+                            variant="small"
+                            title={t('Push on this device')}
+                            description={t(
+                                'Get a pop-up on this phone or computer even when GibiLMS is closed.',
+                            )}
+                        />
+                        <Badge variant={subscribed ? 'success' : 'neutral'} dot>
+                            {subscribed ? t('On') : t('Off')}
+                        </Badge>
                     </div>
-                )}
-            </div>
+                    <Button variant="outline" onClick={() => void enablePush()}>
+                        <BellRing aria-hidden="true" />
+                        {t('Turn on push for this device')}
+                    </Button>
+                </section>
+            )}
         </>
     );
 }

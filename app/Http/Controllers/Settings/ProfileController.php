@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Settings;
 
+use App\Actions\DeleteAccount;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\ProfileDeleteRequest;
 use App\Http\Requests\Settings\ProfileUpdateRequest;
@@ -17,11 +18,12 @@ class ProfileController extends Controller
     /**
      * Show the user's profile settings page.
      */
-    public function edit(Request $request): Response
+    public function edit(Request $request, DeleteAccount $delete): Response
     {
         return Inertia::render('settings/profile', [
             'mustVerifyEmail' => $request->user() instanceof MustVerifyEmail,
             'status' => $request->session()->get('status'),
+            'deleteBlocked' => $delete->blockedReason($request->user()),
         ]);
     }
 
@@ -46,13 +48,21 @@ class ProfileController extends Controller
     /**
      * Delete the user's profile.
      */
-    public function destroy(ProfileDeleteRequest $request): RedirectResponse
+    public function destroy(ProfileDeleteRequest $request, DeleteAccount $delete): RedirectResponse
     {
         $user = $request->user();
+        $blocked = $delete->blockedReason($user);
+
+        // Checked before signing out, so nobody loses their session for nothing.
+        if ($blocked !== null) {
+            Inertia::flash('toast', ['type' => 'error', 'message' => $blocked]);
+
+            return back();
+        }
 
         Auth::logout();
 
-        $user->delete();
+        $delete->handle($user);
 
         $request->session()->invalidate();
         $request->session()->regenerateToken();

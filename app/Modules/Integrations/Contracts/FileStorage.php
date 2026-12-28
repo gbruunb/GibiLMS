@@ -42,8 +42,5 @@ interface FileStorage
      */
     public function temporaryUrl(string $key, string $downloadName, int $minutes = 5): string;
 
-    /** Server-side write, used for Drive snapshots made by the queue. */
-    public function put(string $key, string $content, string $mime): void;
-
     public function delete(string $key): void;
 }

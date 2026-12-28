@@ -1,15 +1,9 @@
-import { Head, useForm, usePage } from '@inertiajs/react';
-import { Plus, Save, Trash2, TriangleAlert } from 'lucide-react';
+import { Head, useForm } from '@inertiajs/react';
+import { LoaderCircle, Plus, Save, Trash2, TriangleAlert } from 'lucide-react';
+import { useState } from 'react';
 import InputError from '@/components/input-error';
-import { DrivePicker } from '@/components/lms/drive-picker';
 import { FileUploader } from '@/components/lms/file-uploader';
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/components/ui/select';
+import type { UploadPending } from '@/components/lms/file-uploader';
 import { ModuleAndCategory } from '@/components/lms/module-category-fields';
 import {
     initialTargets,
@@ -18,11 +12,14 @@ import {
 } from '@/components/lms/publication-targets';
 import type { SectionTarget } from '@/components/lms/publication-targets';
 import { PageBody, PageHeader } from '@/components/page-header';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { Field } from '@/components/ui-kit/field';
+import { ask } from '@/lib/ask';
 import { useT } from '@/lib/i18n';
+import { notifyFirstError } from '@/lib/notify';
 import { useInstitutionPath } from '@/lib/institution';
 import type { UploadedFile } from '@/lib/upload';
 
@@ -36,12 +33,6 @@ type Props = {
         moduleId: number | null;
         categoryId: number | null;
         materials: UploadedFile[];
-        driveMaterials: {
-            id: number;
-            name: string;
-            size: number;
-            mode: 'view' | 'copy';
-        }[];
     } | null;
     affected: { section: string; status: string; submitted: number }[];
     sections: SectionTarget[];
@@ -65,6 +56,10 @@ export default function AssignmentEdit({
 }: Props) {
     const t = useT();
     const path = useInstitutionPath();
+    const [pending, setPending] = useState<UploadPending>({
+        uploading: 0,
+        failed: 0,
+    });
     const form = useForm({
         title: assignment?.title ?? '',
         instructions: assignment?.instructions ?? '',
@@ -74,26 +69,22 @@ export default function AssignmentEdit({
             ? String(assignment.categoryId)
             : 'none',
         materials: assignment?.materials ?? ([] as UploadedFile[]),
-        drive_materials: (assignment?.driveMaterials ?? []).map((m) => ({
-            file_id: m.id,
-            name: m.name,
-            mode: m.mode,
-        })),
         targets: initialTargets(sections, assignment === null),
     });
     const errors = form.errors as Record<string, string | undefined>;
 
-    const submit = (e: React.FormEvent) => {
+    const submit = async (e: React.FormEvent) => {
         e.preventDefault();
 
         if (
             assignment &&
             affected.some((a) => a.submitted > 0) &&
-            !window.confirm(
-                t(
+            !(await ask({
+                message: t(
                     'Students have already submitted in some sections. Save the changes for every section listed?',
                 ),
-            )
+                confirmLabel: t('Save'),
+            }))
         ) {
             return;
         }
@@ -107,17 +98,15 @@ export default function AssignmentEdit({
             category_id:
                 data.category_id === 'none' ? null : Number(data.category_id),
             material_file_ids: data.materials.map((f) => f.id),
-            drive_materials: data.drive_materials.map(({ file_id, mode }) => ({
-                file_id,
-                mode,
-            })),
             targets: serializeTargets(data.targets),
         }));
 
+        const options = { onError: notifyFirstError };
+
         if (assignment) {
-            form.put(path(`assignments/${assignment.id}`));
+            form.put(path(`assignments/${assignment.id}`), options);
         } else {
-            form.post(path(`courses/${course.id}/assignments`));
+            form.post(path(`courses/${course.id}/assignments`), options);
         }
     };
 
@@ -131,7 +120,12 @@ export default function AssignmentEdit({
                     title={
                         assignment ? t('Edit assignment') : t('New assignment')
                     }
-                    description={`${course.code} ${course.title}`}
+                    eyebrow={
+                        <>
+                            <Badge className="tabular">{course.code}</Badge>
+                            <span className="truncate">{course.title}</span>
+                        </>
+                    }
                     back={{
                         href: path(`courses/${course.id}`),
                         label: course.title,
@@ -168,10 +162,13 @@ export default function AssignmentEdit({
                     </div>
                 )}
 
-                <form onSubmit={submit} className="space-y-10">
-                    <section className="max-w-2xl space-y-5">
-                        <div className="grid gap-2">
-                            <Label htmlFor="title">{t('Title')}</Label>
+                <form onSubmit={submit} className="space-y-6">
+                    <section className="max-w-3xl space-y-5 rounded-xl border bg-card p-5 shadow-xs sm:p-6">
+                        <Field
+                            label={t('Title')}
+                            htmlFor="title"
+                            error={form.errors.title}
+                        >
                             <Input
                                 id="title"
                                 value={form.data.title}
@@ -180,12 +177,8 @@ export default function AssignmentEdit({
                                 }
                                 required
                             />
-                            <InputError message={form.errors.title} />
-                        </div>
-                        <div className="grid gap-2">
-                            <Label htmlFor="instructions">
-                                {t('Instructions')}
-                            </Label>
+                        </Field>
+                        <Field label={t('Instructions')} htmlFor="instructions">
                             <Textarea
                                 id="instructions"
                                 rows={8}
@@ -194,28 +187,49 @@ export default function AssignmentEdit({
                                     form.setData('instructions', e.target.value)
                                 }
                             />
-                        </div>
+                        </Field>
                         <div className="grid gap-5 sm:grid-cols-3">
-                            <div className="grid gap-2">
-                                <Label htmlFor="max_points">
-                                    {t('Points')}
-                                </Label>
-                                <Input
-                                    id="max_points"
-                                    type="number"
-                                    min="0"
-                                    step="0.5"
-                                    inputMode="decimal"
-                                    value={form.data.max_points}
-                                    onChange={(e) =>
-                                        form.setData(
-                                            'max_points',
-                                            e.target.value,
-                                        )
-                                    }
-                                />
-                                <InputError message={form.errors.max_points} />
-                            </div>
+                            <Field
+                                label={t('Points')}
+                                htmlFor="max_points"
+                                error={form.errors.max_points}
+                            >
+                                {rubric.length > 0 ? (
+                                    <>
+                                        {/* Set by the rubric: the sum of its criteria. */}
+                                        <Input
+                                            id="max_points"
+                                            readOnly
+                                            value={rubric.reduce(
+                                                (sum, c) =>
+                                                    sum +
+                                                    (Number(c.points) || 0),
+                                                0,
+                                            )}
+                                        />
+                                        <p className="text-xs text-muted-foreground">
+                                            {t(
+                                                'The total of the rubric below. Change the criteria to change it.',
+                                            )}
+                                        </p>
+                                    </>
+                                ) : (
+                                    <Input
+                                        id="max_points"
+                                        type="number"
+                                        min="0"
+                                        step="0.5"
+                                        inputMode="decimal"
+                                        value={form.data.max_points}
+                                        onChange={(e) =>
+                                            form.setData(
+                                                'max_points',
+                                                e.target.value,
+                                            )
+                                        }
+                                    />
+                                )}
+                            </Field>
                             <ModuleAndCategory
                                 form={form}
                                 modules={modules}
@@ -231,12 +245,9 @@ export default function AssignmentEdit({
                                 onChange={(files) =>
                                     form.setData('materials', files)
                                 }
+                                onPendingChange={setPending}
                             />
                         </div>
-                        <DriveTemplates
-                            value={form.data.drive_materials}
-                            onChange={(v) => form.setData('drive_materials', v)}
-                        />
                     </section>
 
                     <PublicationTargets
@@ -244,6 +255,12 @@ export default function AssignmentEdit({
                         value={form.data.targets}
                         onChange={(targets) => form.setData('targets', targets)}
                         errors={errors}
+                        onReverted={(next) => {
+                            // Saved already: the form starts from the new state.
+                            const targets = initialTargets(next, false);
+                            form.setDefaults('targets', targets);
+                            form.setData('targets', targets);
+                        }}
                     />
 
                     {assignment && (
@@ -253,9 +270,36 @@ export default function AssignmentEdit({
                         />
                     )}
 
-                    <Button type="submit" disabled={form.processing}>
-                        <Save aria-hidden="true" />
-                        {t('Save')}
+                    {/* Nothing changed, nothing to save. A file still uploading would be left out. */}
+                    <Button
+                        type="submit"
+                        className="self-start"
+                        disabled={
+                            form.processing ||
+                            !form.isDirty ||
+                            pending.uploading > 0 ||
+                            pending.failed > 0
+                        }
+                    >
+                        {pending.uploading > 0 ? (
+                            <>
+                                <LoaderCircle
+                                    aria-hidden="true"
+                                    className="animate-spin"
+                                />
+                                {t('Waiting for files to upload')}
+                            </>
+                        ) : pending.failed > 0 ? (
+                            <>
+                                <TriangleAlert aria-hidden="true" />
+                                {t('Remove the failed file first')}
+                            </>
+                        ) : (
+                            <>
+                                <Save aria-hidden="true" />
+                                {t('Save')}
+                            </>
+                        )}
                     </Button>
                 </form>
             </PageBody>
@@ -281,73 +325,145 @@ function RubricEditor({
             points: c.points,
         })),
     });
+    const errors = form.errors as Record<string, string | undefined>;
 
     return (
-        <section aria-labelledby="rubric-title" className="max-w-2xl space-y-3">
+        <section
+            aria-labelledby="rubric-title"
+            className="max-w-3xl space-y-4 rounded-xl border bg-card p-5 shadow-xs sm:p-6"
+        >
             <h2 id="rubric-title" className="text-lg font-semibold">
                 {t('Rubric')}
             </h2>
             <p className="text-sm text-muted-foreground">
                 {t(
-                    'Optional. Graders score each criterion and the total becomes the draft grade.',
+                    'Optional. Graders score each criterion and the total becomes the draft grade. Once saved, the work is worth the total of the criteria.',
                 )}
             </p>
-            <ul className="space-y-2">
-                {form.data.criteria.map((c, i) => (
-                    <li key={i} className="flex items-center gap-2">
-                        <Input
-                            aria-label={t('Criterion')}
-                            placeholder={t('Criterion, e.g. Content')}
-                            value={c.title}
-                            onChange={(e) =>
-                                form.setData(
-                                    'criteria',
-                                    form.data.criteria.map((x, j) =>
-                                        j === i
-                                            ? { ...x, title: e.target.value }
-                                            : x,
-                                    ),
-                                )
-                            }
-                        />
-                        <Input
-                            aria-label={t('Points')}
-                            className="w-24"
-                            type="number"
-                            min="0"
-                            step="0.5"
-                            value={c.points}
-                            onChange={(e) =>
-                                form.setData(
-                                    'criteria',
-                                    form.data.criteria.map((x, j) =>
-                                        j === i
-                                            ? { ...x, points: e.target.value }
-                                            : x,
-                                    ),
-                                )
-                            }
-                        />
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            aria-label={t('Remove criterion')}
-                            onClick={() =>
-                                form.setData(
-                                    'criteria',
-                                    form.data.criteria.filter(
-                                        (_, j) => j !== i,
-                                    ),
-                                )
-                            }
-                        >
-                            <Trash2 aria-hidden="true" className="size-4" />
-                        </Button>
-                    </li>
-                ))}
-            </ul>
-            <div className="flex gap-2">
+            {form.data.criteria.length === 0 ? (
+                <p className="rounded-lg border border-dashed px-4 py-5 text-sm text-muted-foreground">
+                    {t(
+                        'No criteria yet. Add one for each thing you grade, such as "Content" 5 points and "Presentation" 3 points.',
+                    )}
+                </p>
+            ) : (
+                <div className="grid gap-2">
+                    {/* Column names, so the two boxes in each row are clear. */}
+                    <div
+                        aria-hidden="true"
+                        className="grid grid-cols-[1fr_7rem_2.25rem] gap-2 text-sm font-medium text-muted-foreground"
+                    >
+                        <span>{t('Criterion')}</span>
+                        <span>{t('Points')}</span>
+                    </div>
+                    <ul className="grid gap-2">
+                        {form.data.criteria.map((c, i) => (
+                            <li
+                                key={i}
+                                className="grid grid-cols-[1fr_7rem_2.25rem] items-start gap-2"
+                            >
+                                <div className="grid gap-1">
+                                    <Input
+                                        aria-label={t('Criterion :n', {
+                                            n: i + 1,
+                                        })}
+                                        placeholder={t('e.g. Content')}
+                                        value={c.title}
+                                        aria-invalid={
+                                            errors[`criteria.${i}.title`]
+                                                ? true
+                                                : undefined
+                                        }
+                                        onChange={(e) =>
+                                            form.setData(
+                                                'criteria',
+                                                form.data.criteria.map((x, j) =>
+                                                    j === i
+                                                        ? {
+                                                              ...x,
+                                                              title: e.target
+                                                                  .value,
+                                                          }
+                                                        : x,
+                                                ),
+                                            )
+                                        }
+                                    />
+                                    <InputError
+                                        message={errors[`criteria.${i}.title`]}
+                                    />
+                                </div>
+                                <div className="grid gap-1">
+                                    <Input
+                                        aria-label={t(
+                                            'Points of criterion :n',
+                                            {
+                                                n: i + 1,
+                                            },
+                                        )}
+                                        placeholder={t('e.g. 5')}
+                                        type="number"
+                                        min="0"
+                                        step="0.5"
+                                        value={c.points}
+                                        aria-invalid={
+                                            errors[`criteria.${i}.points`]
+                                                ? true
+                                                : undefined
+                                        }
+                                        onChange={(e) =>
+                                            form.setData(
+                                                'criteria',
+                                                form.data.criteria.map((x, j) =>
+                                                    j === i
+                                                        ? {
+                                                              ...x,
+                                                              points: e.target
+                                                                  .value,
+                                                          }
+                                                        : x,
+                                                ),
+                                            )
+                                        }
+                                    />
+                                    <InputError
+                                        message={errors[`criteria.${i}.points`]}
+                                    />
+                                </div>
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className="hover:bg-destructive-soft"
+                                    aria-label={t('Remove criterion')}
+                                    onClick={() =>
+                                        form.setData(
+                                            'criteria',
+                                            form.data.criteria.filter(
+                                                (_, j) => j !== i,
+                                            ),
+                                        )
+                                    }
+                                >
+                                    <Trash2
+                                        aria-hidden="true"
+                                        className="size-4 text-destructive"
+                                    />
+                                </Button>
+                            </li>
+                        ))}
+                    </ul>
+                    <p className="text-sm text-muted-foreground">
+                        {t('Total: :points points', {
+                            points: form.data.criteria.reduce(
+                                (sum, c) => sum + (Number(c.points) || 0),
+                                0,
+                            ),
+                        })}
+                    </p>
+                </div>
+            )}
+            <div className="flex flex-wrap gap-2">
                 <Button
                     type="button"
                     variant="outline"
@@ -362,14 +478,19 @@ function RubricEditor({
                     <Plus aria-hidden="true" />
                     {t('Add criterion')}
                 </Button>
-                {form.data.criteria.length > 0 && (
+                {/* Saves the rubric only; nothing changed, nothing to save. */}
+                {(form.data.criteria.length > 0 || form.isDirty) && (
                     <Button
                         type="button"
                         size="sm"
+                        disabled={form.processing || !form.isDirty}
                         onClick={() =>
                             form.put(
                                 path(`assignments/${assignmentId}/rubric`),
-                                { preserveScroll: true },
+                                {
+                                    preserveScroll: true,
+                                    onError: notifyFirstError,
+                                },
                             )
                         }
                     >
@@ -378,101 +499,5 @@ function RubricEditor({
                 )}
             </div>
         </section>
-    );
-}
-
-type DriveMaterial = { file_id: number; name: string; mode: 'view' | 'copy' };
-
-/**
- * Google Docs templates (spec step 1): students only view it, or each gets an
- * editable copy made with your account when the work is published.
- */
-function DriveTemplates({
-    value,
-    onChange,
-}: {
-    value: DriveMaterial[];
-    onChange: (v: DriveMaterial[]) => void;
-}) {
-    const t = useT();
-    const { auth } = usePage().props;
-
-    return (
-        <div className="grid gap-2">
-            <span className="text-sm font-medium">
-                {t('Google Drive files')}
-            </span>
-            {value.length > 0 && (
-                <ul className="divide-y rounded-lg border">
-                    {value.map((m, i) => (
-                        <li
-                            key={m.file_id}
-                            className="flex flex-wrap items-center gap-3 px-3 py-2.5 text-sm"
-                        >
-                            <span className="min-w-0 flex-1 truncate">
-                                {m.name}
-                            </span>
-                            <Select
-                                value={m.mode}
-                                onValueChange={(mode) =>
-                                    onChange(
-                                        value.map((x, j) =>
-                                            j === i
-                                                ? {
-                                                      ...x,
-                                                      mode: mode as DriveMaterial['mode'],
-                                                  }
-                                                : x,
-                                        ),
-                                    )
-                                }
-                            >
-                                <SelectTrigger
-                                    className="w-56"
-                                    aria-label={t('How students get :name', {
-                                        name: m.name,
-                                    })}
-                                >
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="view">
-                                        {t('Students can view')}
-                                    </SelectItem>
-                                    <SelectItem value="copy">
-                                        {t('Make a copy for each student')}
-                                    </SelectItem>
-                                </SelectContent>
-                            </Select>
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                aria-label={t('Remove :name', { name: m.name })}
-                                onClick={() =>
-                                    onChange(value.filter((_, j) => j !== i))
-                                }
-                            >
-                                <Trash2 aria-hidden="true" className="size-4" />
-                            </Button>
-                        </li>
-                    ))}
-                </ul>
-            )}
-            <DrivePicker
-                connected={auth.user.google_drive}
-                label={t('Add from Google Drive')}
-                onPicked={(files) =>
-                    onChange([
-                        ...value,
-                        ...files.map((f) => ({
-                            file_id: f.id,
-                            name: f.name,
-                            mode: 'view' as const,
-                        })),
-                    ])
-                }
-            />
-        </div>
     );
 }

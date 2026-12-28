@@ -25,6 +25,8 @@ final class PostAnnouncement
             'pinned_at' => $kind === 'announcement' && $pinned ? now() : null,
         ]);
 
+        app(AttachPostFiles::class)->handle($post, $author, $post->body);
+
         if ($kind === 'announcement') {
             AnnouncementPosted::dispatch($post);
         }

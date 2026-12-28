@@ -1,9 +1,17 @@
-import { Deferred, Head, Link, router, useForm } from '@inertiajs/react';
-import { Download, Plus, Settings2, Trash2 } from 'lucide-react';
+import {
+    Deferred,
+    Head,
+    Link,
+    router,
+    useForm,
+    useRemember,
+} from '@inertiajs/react';
+import { Download, Info, Plus, Settings2, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { ListPageSkeleton } from '@/components/feedback/page-skeleton';
 import InputError from '@/components/input-error';
 import { PageBody, PageHeader } from '@/components/page-header';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -26,13 +34,17 @@ import {
     Table,
     TableBody,
     TableCell,
-    TableHead,
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
+import { SortableHead } from '@/components/ui-kit/sortable-head';
+import { TableSearch } from '@/components/ui-kit/table-search';
 import { formatPoints } from '@/lib/format';
 import { useT } from '@/lib/i18n';
+import { notifyFirstError } from '@/lib/notify';
 import { useInstitutionPath } from '@/lib/institution';
+import { matchesSearch, useTableSort } from '@/lib/table-sort';
+import type { SortValue } from '@/lib/table-sort';
 import { cn } from '@/lib/utils';
 
 type Cell = {
@@ -53,6 +65,7 @@ type Gradebook = {
     students: {
         id: number;
         name: string;
+        email: string;
         studentCode: string | null;
         section: string;
         items: Record<number, Cell>;
@@ -100,7 +113,12 @@ export default function GradebookPage({
             <PageBody>
                 <PageHeader
                     title={t('Gradebook')}
-                    description={`${course.code} ${course.title}`}
+                    eyebrow={
+                        <>
+                            <Badge className="tabular">{course.code}</Badge>
+                            <span className="truncate">{course.title}</span>
+                        </>
+                    }
                     back={{ href: base, label: course.title }}
                     actions={
                         <>
@@ -153,12 +171,20 @@ export default function GradebookPage({
                             ))}
                         </SelectContent>
                     </Select>
-                    <p className="text-sm text-muted-foreground">
-                        {t('Totals use released grades only.')}{' '}
+                    <Badge variant="neutral" size="lg">
+                        <Info aria-hidden="true" />
+                        {t('Totals use released grades only.')}
+                    </Badge>
+                    <Badge
+                        variant={
+                            course.countMissingAsZero ? 'danger' : 'neutral'
+                        }
+                        size="lg"
+                    >
                         {course.countMissingAsZero
                             ? t('Missing work counts as 0.')
                             : t('Missing work is left out of totals.')}
-                    </p>
+                    </Badge>
                 </div>
 
                 <Deferred
@@ -175,122 +201,212 @@ export default function GradebookPage({
 function Matrix({ gradebook }: { gradebook: Gradebook }) {
     const t = useT();
     const path = useInstitutionPath();
+    const [query, setQuery] = useRemember('', 'gradebook-q');
+    type Student = Gradebook['students'][number];
+    const percent = (s: Student) =>
+        s.percent === null ? null : Number(s.percent);
+    const columns: Record<string, (s: Student) => SortValue> = {
+        name: (s) => s.name,
+        total: percent,
+        grade: percent,
+    };
+
+    for (const a of gradebook.assignments) {
+        columns[`a${a.id}`] = (s) => {
+            const cell = s.items[a.id];
+            const points = cell?.released ?? cell?.draft ?? null;
+
+            return points === null ? null : Number(points);
+        };
+    }
+
+    const { sorted, sort, toggle } = useTableSort(
+        gradebook.students.filter((s) =>
+            matchesSearch(query, s.name, s.email, s.studentCode),
+        ),
+        columns,
+        { key: 'name', dir: 'asc' },
+        'gradebook-sort',
+    );
 
     return (
-        <div className="overflow-x-auto rounded-lg border bg-card">
-            <Table>
-                <TableHeader>
-                    <TableRow>
-                        <TableHead className="sticky left-0 z-10 min-w-48 bg-card">
-                            {t('Student')}
-                        </TableHead>
-                        {gradebook.assignments.map((a) => (
-                            <TableHead
-                                key={a.id}
-                                className="min-w-28 text-right align-bottom"
+        <div className="space-y-3">
+            <TableSearch
+                value={query}
+                onChange={setQuery}
+                label={t('Search students')}
+                placeholder={t('Name, email or student code')}
+            />
+            <div className="overflow-hidden rounded-xl border bg-card shadow-xs">
+                <Table>
+                    <TableHeader>
+                        <TableRow>
+                            <SortableHead
+                                sortKey="name"
+                                sort={sort}
+                                onSort={toggle}
+                                className="sticky left-0 z-10 min-w-48 border-r"
                             >
-                                <span className="line-clamp-2 font-medium">
-                                    {a.title}
-                                </span>
-                                <span className="tabular text-xs font-normal text-muted-foreground">
-                                    / {formatPoints(a.maxPoints)}
-                                </span>
-                            </TableHead>
-                        ))}
-                        <TableHead className="text-right">
-                            {t('Total')}
-                        </TableHead>
-                        <TableHead className="text-right">
-                            {t('Grade')}
-                        </TableHead>
-                    </TableRow>
-                </TableHeader>
-                <TableBody>
-                    {gradebook.students.map((s) => (
-                        <TableRow key={s.id}>
-                            <TableCell className="sticky left-0 z-10 bg-card">
-                                <p className="font-medium">{s.name}</p>
-                                <p className="tabular text-xs text-muted-foreground">
-                                    {s.studentCode ?? ''} {s.section}
-                                </p>
-                            </TableCell>
-                            {gradebook.assignments.map((a) => {
-                                const cell = s.items[a.id];
+                                {t('Student')}
+                            </SortableHead>
+                            {gradebook.assignments.map((a) => (
+                                <SortableHead
+                                    key={a.id}
+                                    sortKey={`a${a.id}`}
+                                    sort={sort}
+                                    onSort={toggle}
+                                    align="right"
+                                    className="min-w-28 align-bottom"
+                                >
+                                    <span className="line-clamp-2 font-medium">
+                                        {a.title}
+                                    </span>
+                                    <span className="tabular block text-xs font-normal text-muted-foreground">
+                                        / {formatPoints(a.maxPoints)}
+                                    </span>
+                                </SortableHead>
+                            ))}
+                            <SortableHead
+                                sortKey="total"
+                                sort={sort}
+                                onSort={toggle}
+                                align="right"
+                            >
+                                {t('Total')}
+                            </SortableHead>
+                            <SortableHead
+                                sortKey="grade"
+                                sort={sort}
+                                onSort={toggle}
+                                align="right"
+                            >
+                                {t('Grade')}
+                            </SortableHead>
+                        </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                        {sorted.length === 0 && (
+                            <TableRow>
+                                <TableCell
+                                    colSpan={gradebook.assignments.length + 3}
+                                    className="py-10 text-center text-muted-foreground"
+                                >
+                                    {t('No student matches ":query".', {
+                                        query: query.trim(),
+                                    })}
+                                </TableCell>
+                            </TableRow>
+                        )}
+                        {sorted.map((s) => (
+                            // One person can be in two sections of the course: a row per section.
+                            <TableRow key={`${s.id}-${s.section}`}>
+                                <TableCell className="sticky left-0 z-10 border-r bg-card">
+                                    <p className="font-semibold">{s.name}</p>
+                                    <p className="tabular text-xs text-muted-foreground">
+                                        {s.studentCode ?? ''} {s.section}
+                                    </p>
+                                </TableCell>
+                                {gradebook.assignments.map((a) => {
+                                    const cell = s.items[a.id];
 
-                                if (!cell) {
+                                    if (!cell) {
+                                        return (
+                                            <TableCell
+                                                key={a.id}
+                                                className="text-right text-muted-foreground"
+                                            >
+                                                <span aria-hidden="true">
+                                                    -
+                                                </span>
+                                                <span className="sr-only">
+                                                    {t('Not assigned')}
+                                                </span>
+                                            </TableCell>
+                                        );
+                                    }
+
+                                    // Text, not only color: EX, missing, draft marker (spec UX rules).
+                                    const label =
+                                        cell.state === 'excused'
+                                            ? t('EX')
+                                            : cell.released !== null
+                                              ? formatPoints(cell.released)
+                                              : cell.missing
+                                                ? t('Missing')
+                                                : cell.draft !== null
+                                                  ? `${formatPoints(cell.draft)}*`
+                                                  : cell.state === 'submitted'
+                                                    ? t('To grade')
+                                                    : '-';
+
                                     return (
                                         <TableCell
                                             key={a.id}
-                                            className="text-right text-muted-foreground"
+                                            className="tabular text-right"
                                         >
-                                            ·
+                                            {cell.submissionId ? (
+                                                <Link
+                                                    href={path(
+                                                        `submissions/${cell.submissionId}/grade`,
+                                                    )}
+                                                    className={cn(
+                                                        'inline-flex rounded-md px-1.5 py-0.5 font-medium transition-colors hover:bg-primary-soft hover:text-primary-soft-foreground',
+                                                        cell.missing &&
+                                                            'bg-status-missing-soft text-status-missing',
+                                                        cell.state ===
+                                                            'excused' &&
+                                                            'bg-status-excused-soft text-status-excused',
+                                                        cell.released ===
+                                                            null &&
+                                                            cell.draft !==
+                                                                null &&
+                                                            'text-muted-foreground',
+                                                        cell.state ===
+                                                            'submitted' &&
+                                                            cell.draft ===
+                                                                null &&
+                                                            'bg-status-submitted-soft text-status-submitted',
+                                                    )}
+                                                >
+                                                    {label}
+                                                </Link>
+                                            ) : (
+                                                <span
+                                                    className={cn(
+                                                        'inline-flex rounded-md px-1.5 py-0.5',
+                                                        cell.missing &&
+                                                            'bg-status-missing-soft font-medium text-status-missing',
+                                                    )}
+                                                >
+                                                    {label}
+                                                </span>
+                                            )}
                                         </TableCell>
                                     );
-                                }
-
-                                // Text, not only color: EX, missing, draft marker (spec UX rules).
-                                const label =
-                                    cell.state === 'excused'
-                                        ? t('EX')
-                                        : cell.released !== null
-                                          ? formatPoints(cell.released)
-                                          : cell.missing
-                                            ? t('Missing')
-                                            : cell.draft !== null
-                                              ? `${formatPoints(cell.draft)}*`
-                                              : cell.state === 'submitted'
-                                                ? t('To grade')
-                                                : '-';
-
-                                return (
-                                    <TableCell
-                                        key={a.id}
-                                        className="tabular text-right"
-                                    >
-                                        {cell.submissionId ? (
-                                            <Link
-                                                href={path(
-                                                    `submissions/${cell.submissionId}/grade`,
-                                                )}
-                                                className={cn(
-                                                    'hover:underline',
-                                                    cell.missing &&
-                                                        'text-status-missing',
-                                                    cell.state === 'excused' &&
-                                                        'text-status-excused',
-                                                    cell.released === null &&
-                                                        cell.draft !== null &&
-                                                        'text-muted-foreground',
-                                                )}
-                                            >
-                                                {label}
-                                            </Link>
-                                        ) : (
-                                            <span
-                                                className={cn(
-                                                    cell.missing &&
-                                                        'text-status-missing',
-                                                )}
-                                            >
-                                                {label}
-                                            </span>
-                                        )}
-                                    </TableCell>
-                                );
-                            })}
-                            <TableCell className="tabular text-right font-medium">
-                                {s.percent !== null ? `${s.percent}%` : '-'}
-                            </TableCell>
-                            <TableCell className="text-right font-semibold">
-                                {s.letter ?? '-'}
-                            </TableCell>
-                        </TableRow>
-                    ))}
-                </TableBody>
-            </Table>
-            <p className="border-t px-4 py-2 text-xs text-muted-foreground">
-                {t('* draft grade, not visible to the student yet')}
-            </p>
+                                })}
+                                <TableCell className="tabular text-right font-semibold">
+                                    {s.percent !== null ? `${s.percent}%` : '-'}
+                                </TableCell>
+                                <TableCell className="text-right">
+                                    {s.letter ? (
+                                        <Badge
+                                            variant="solid"
+                                            className="min-w-7"
+                                        >
+                                            {s.letter}
+                                        </Badge>
+                                    ) : (
+                                        '-'
+                                    )}
+                                </TableCell>
+                            </TableRow>
+                        ))}
+                    </TableBody>
+                </Table>
+                <p className="border-t bg-surface px-4 py-2 text-xs text-muted-foreground">
+                    {t('* draft grade, not visible to the student yet')}
+                </p>
+            </div>
         </div>
     );
 }
@@ -442,9 +558,10 @@ function CategoriesDialog({
                             form.put(`${base}/categories`, {
                                 preserveScroll: true,
                                 onSuccess: () => setOpen(false),
+                                onError: notifyFirstError,
                             })
                         }
-                        disabled={form.processing}
+                        disabled={form.processing || !form.isDirty}
                     >
                         {t('Save')}
                     </Button>
@@ -542,9 +659,10 @@ function ScaleDialog({ base, scale }: { base: string; scale: Props['scale'] }) {
                             form.put(`${base}/scale`, {
                                 preserveScroll: true,
                                 onSuccess: () => setOpen(false),
+                                onError: notifyFirstError,
                             })
                         }
-                        disabled={form.processing}
+                        disabled={form.processing || !form.isDirty}
                     >
                         {t('Save')}
                     </Button>

@@ -23,7 +23,9 @@ final class CompleteUpload
         $size = $this->storage->completeUpload($file->storage_key, (string) $file->upload_id, $parts);
 
         if ($size !== $file->size) {
-            $file->update(['status' => 'failed']);
+            // Not what was announced: it must not stay in storage uncounted.
+            $this->storage->delete($file->storage_key);
+            $file->update(['status' => 'failed', 'upload_id' => null]);
 
             throw ValidationException::withMessages([
                 'file' => __('The file did not arrive complete (:got of :expected bytes). Upload it again.', ['got' => $size, 'expected' => $file->size]),

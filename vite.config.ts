@@ -12,8 +12,10 @@ export default defineConfig({
             input: ['resources/css/app.css', 'resources/js/app.tsx'],
             refresh: true,
             fonts: [
-                bunny('IBM Plex Sans Thai Looped', {
+                // Thai subset is required: the plugin loads only latin by default.
+                bunny('Chakra Petch', {
                     weights: [400, 500, 600, 700],
+                    subsets: ['thai', 'latin', 'latin-ext'],
                 }),
             ],
         }),

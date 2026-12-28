@@ -1,7 +1,7 @@
 #!/bin/sh
 # Starts one GibiLMS service from the shared image.
 #   web        HTTP server (default). Runs migrations first when RUN_MIGRATIONS=true.
-#   worker     Queue worker for default, mail and snapshots.
+#   worker     Queue worker for default and mail.
 #   scheduler  Laravel scheduler. Run exactly one.
 #   anything else is executed as given, e.g. `php artisan tinker`.
 set -e
@@ -20,7 +20,7 @@ case "$role" in
         exec frankenphp php-server --listen :8080 --root /app/public
         ;;
     worker)
-        exec php artisan queue:work --queue=default,mail,snapshots \
+        exec php artisan queue:work --queue=default,mail \
             --tries=3 --max-time=3600 --sleep=3 --ansi
         ;;
     scheduler)

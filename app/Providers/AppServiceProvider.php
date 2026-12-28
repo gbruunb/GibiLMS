@@ -6,6 +6,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\DevCommands;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 
@@ -35,6 +36,10 @@ class AppServiceProvider extends ServiceProvider
     {
         Date::use(CarbonImmutable::class);
 
+        // Hold the first paint until the app script has run, so a full page
+        // load swaps straight to the new page instead of flashing an empty one.
+        Vite::useScriptTagAttributes(['blocking' => 'render']);
+
         DB::prohibitDestructiveCommands(
             app()->isProduction(),
         );
@@ -56,7 +61,7 @@ class AppServiceProvider extends ServiceProvider
      */
     protected function configureDevCommands(): void
     {
-        DevCommands::artisan('queue:listen --queue=default,mail,snapshots --tries=1 --timeout=0', 'queue');
+        DevCommands::artisan('queue:listen --queue=default,mail --tries=1 --timeout=0', 'queue');
         DevCommands::artisan('schedule:work', 'scheduler');
     }
 }

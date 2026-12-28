@@ -2,6 +2,7 @@
 
 namespace App\Modules\Assignments\Models;
 
+use App\Models\User;
 use App\Modules\Assignments\Enums\PublishStatus;
 use App\Modules\Courses\Models\Section;
 use App\Modules\Submissions\Models\Submission;
@@ -56,6 +57,32 @@ class AssignmentSection extends Model
     public function isClosed(): bool
     {
         return $this->closes_at !== null && $this->closes_at->isPast();
+    }
+
+    /**
+     * When this student can no longer hand in. A later personal due date
+     * (GRD-3: returned for revision) also moves the closing time.
+     */
+    public function closesAtFor(User $user): ?CarbonImmutable
+    {
+        if ($this->closes_at === null) {
+            return null;
+        }
+
+        $personal = $this->submissions()->where('user_id', $user->id)->first()?->due_override_at;
+
+        return $personal !== null && $personal->greaterThan($this->closes_at) ? $personal : $this->closes_at;
+    }
+
+    public function isClosedFor(User $user): bool
+    {
+        return $this->closesAtFor($user)?->isPast() ?? false;
+    }
+
+    /** Someone has submitted, or started a quiz: back to draft is off (CNT-4). */
+    public function hasStudentWork(): bool
+    {
+        return $this->submissions()->withWork()->exists();
     }
 
     /**

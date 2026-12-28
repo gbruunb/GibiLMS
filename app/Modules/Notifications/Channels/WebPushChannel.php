@@ -3,6 +3,7 @@
 namespace App\Modules\Notifications\Channels;
 
 use App\Models\User;
+use App\Modules\Notifications\Support\PushEndpoint;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -24,7 +25,9 @@ final class WebPushChannel
             return;
         }
 
-        $subscriptions = DB::table('push_subscriptions')->where('user_id', $notifiable->id)->get();
+        $subscriptions = DB::table('push_subscriptions')->where('user_id', $notifiable->id)->get()
+            // Rows saved before endpoints were checked.
+            ->filter(fn (\stdClass $row) => PushEndpoint::isAllowed((string) $row->endpoint));
 
         if ($subscriptions->isEmpty()) {
             return;

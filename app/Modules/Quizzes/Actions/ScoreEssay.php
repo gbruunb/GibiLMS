@@ -3,7 +3,6 @@
 namespace App\Modules\Quizzes\Actions;
 
 use App\Models\User;
-use App\Modules\Grading\Actions\RecordDraftGrade;
 use App\Modules\Quizzes\Models\QuizAnswer;
 use App\Modules\Quizzes\Models\QuizAttempt;
 use Illuminate\Support\Facades\DB;
@@ -11,7 +10,7 @@ use Illuminate\Validation\ValidationException;
 
 final class ScoreEssay
 {
-    public function __construct(private RecordDraftGrade $draft) {}
+    public function __construct(private RecordQuizDraft $draft) {}
 
     public function handle(QuizAnswer $answer, string $points, User $grader): void
     {
@@ -22,7 +21,7 @@ final class ScoreEssay
         DB::transaction(function () use ($answer, $points, $grader) {
             $answer->update(['points' => $points, 'needs_review' => false]);
             $attempt = QuizAttempt::query()->findOrFail($answer->attempt_id);
-            $this->draft->handle($attempt->submission, SubmitAttempt::attemptTotal($attempt)->round(2)->value, $grader, 'essay');
+            $this->draft->handle($attempt->submission, $grader, 'essay');
         });
     }
 }

@@ -1,20 +1,27 @@
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import {
-    Deferred,
-    Head,
-    Link,
-    router,
-    useForm,
-    usePage,
-} from '@inertiajs/react';
-import { HardDrive, Plus, Send, Trash2, Undo2 } from 'lucide-react';
+    Award,
+    ChevronDown,
+    History,
+    Info,
+    LoaderCircle,
+    Lock,
+    Plus,
+    ReceiptText,
+    Send,
+    Trash2,
+    TriangleAlert,
+    Undo2,
+} from 'lucide-react';
 import { useState } from 'react';
-import { ListPageSkeleton } from '@/components/feedback/page-skeleton';
 import InputError from '@/components/input-error';
 import { AccountIndicator } from '@/components/lms/account-indicator';
+import { ClassComments } from '@/components/lms/class-comments';
 import { Comment } from '@/components/lms/comment';
 import type { CommentData } from '@/components/lms/comment';
 import { DueDate } from '@/components/lms/due-date';
 import { FileUploader } from '@/components/lms/file-uploader';
+import type { UploadPending } from '@/components/lms/file-uploader';
 import {
     SubmissionFlag,
     SubmissionStatus,
@@ -23,7 +30,9 @@ import type { SubmissionState } from '@/components/lms/submission-status';
 import { SubmissionTimeline } from '@/components/lms/submission-timeline';
 import type { TimelineEvent } from '@/components/lms/submission-timeline';
 import { VisibilityNote } from '@/components/lms/visibility-note';
-import { PageBody, PageHeader } from '@/components/page-header';
+import { PageBody, PageHeader, Section } from '@/components/page-header';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -38,6 +47,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { Field } from '@/components/ui-kit/field';
+import { notify, notifyFirstError } from '@/lib/notify';
 import { formatDateTime } from '@/lib/datetime';
 import { formatPoints } from '@/lib/format';
 import { useT } from '@/lib/i18n';
@@ -45,9 +56,6 @@ import { useInstitutionPath } from '@/lib/institution';
 import type { AttachmentData } from '@/types';
 import type { UploadedFile } from '@/lib/upload';
 import { AttachmentList } from '@/components/lms/attachment-list';
-import { DrivePicker } from '@/components/lms/drive-picker';
-import type { DrivePick } from '@/components/lms/drive-picker';
-import type { DriveCopyData } from '@/types';
 
 type Version = {
     id: number;
@@ -56,6 +64,14 @@ type Version = {
     receiptCode: string;
     text: string | null;
     attachments: AttachmentData[];
+};
+type RubricRow = {
+    title: string;
+    description: string | null;
+    max: string;
+    points: string;
+    level: string | null;
+    comment: string | null;
 };
 type Props = {
     assignment: {
@@ -82,14 +98,23 @@ type Props = {
         missing: boolean;
         canWithdraw: boolean;
         canSubmit: boolean;
-        grade: { points: string; releasedAt: string } | null;
+        grade: {
+            points: string;
+            releasedAt: string;
+            rubric: RubricRow[] | null;
+        } | null;
     };
     versions: Version[];
     timeline: TimelineEvent[];
+    notice: {
+        kind: 'returned' | 'excused';
+        reason: string | null;
+        actor: string;
+        at: string;
+        newDueAt: string | null;
+    } | null;
     privateComments: CommentData[];
     publicComments?: CommentData[];
-    driveCopies: DriveCopyData[];
-    driveConnected: boolean;
 };
 
 /**
@@ -107,20 +132,23 @@ export default function AssignmentShow(props: Props) {
             <Head title={assignment.title} />
             <PageBody>
                 <PageHeader
-                    title={assignment.title}
-                    description={`${publication.course} · ${publication.section}`}
                     back={{
                         href: path(`sections/${publication.courseSectionId}`),
                         label: publication.course,
                     }}
-                />
-
-                <div className="grid gap-10 lg:grid-cols-[1fr_20rem]">
-                    <div className="space-y-8">
-                        <section
-                            aria-label={t('Status')}
-                            className="flex flex-wrap items-center gap-x-5 gap-y-2"
-                        >
+                    eyebrow={
+                        <>
+                            <span className="truncate">
+                                {publication.course}
+                            </span>
+                            <Badge variant="neutral" size="sm">
+                                {publication.section}
+                            </Badge>
+                        </>
+                    }
+                    title={assignment.title}
+                    meta={
+                        <>
                             <SubmissionStatus state={submission.state} />
                             {submission.missing && (
                                 <SubmissionFlag flag="missing" />
@@ -129,85 +157,76 @@ export default function AssignmentShow(props: Props) {
                             {publication.dueAt ? (
                                 <DueDate at={publication.dueAt} />
                             ) : (
-                                <span className="text-sm text-muted-foreground">
+                                <Badge variant="neutral">
                                     {t('No due date')}
-                                </span>
+                                </Badge>
                             )}
-                            {submission.grade && (
-                                <span className="tabular text-sm font-medium">
-                                    {t('Score: :points / :max', {
+                            {assignment.maxPoints && (
+                                <Badge variant="outline" className="tabular">
+                                    {t(':points pts', {
                                         points: formatPoints(
-                                            submission.grade.points,
+                                            assignment.maxPoints,
                                         ),
-                                        max: formatPoints(assignment.maxPoints),
                                     })}
-                                </span>
+                                </Badge>
                             )}
-                        </section>
+                        </>
+                    }
+                />
 
-                        {assignment.instructions && (
-                            <section aria-labelledby="instructions-title">
-                                <h2 id="instructions-title" className="sr-only">
+                {props.notice && <SubmissionNotice notice={props.notice} />}
+
+                <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_24rem]">
+                    <div className="order-2 space-y-8 lg:order-1">
+                        {(assignment.instructions ||
+                            assignment.materials.length > 0) && (
+                            <section
+                                aria-labelledby="instructions-title"
+                                className="space-y-5 rounded-xl border bg-card p-5 shadow-xs"
+                            >
+                                <h2
+                                    id="instructions-title"
+                                    className="font-semibold"
+                                >
                                     {t('Instructions')}
                                 </h2>
-                                <p className="max-w-prose whitespace-pre-line">
-                                    {assignment.instructions}
-                                </p>
+                                {assignment.instructions && (
+                                    <p className="max-w-prose whitespace-pre-line">
+                                        {assignment.instructions}
+                                    </p>
+                                )}
+                                {assignment.materials.length > 0 && (
+                                    <AttachmentList
+                                        title={t('Materials')}
+                                        items={assignment.materials}
+                                    />
+                                )}
                             </section>
                         )}
 
-                        {assignment.materials.length > 0 && (
-                            <AttachmentList
-                                title={t('Materials')}
-                                items={assignment.materials}
-                            />
-                        )}
-
-                        {submission.canSubmit ? (
-                            <SubmitForm
-                                publicationId={publication.id}
-                                email={auth.user.email}
-                                driveConnected={props.driveConnected}
-                                driveCopies={props.driveCopies}
-                            />
-                        ) : (
-                            publication.closed &&
-                            submission.state === 'not_submitted' && (
-                                <p className="rounded-lg bg-muted p-4 text-sm">
-                                    {t(
-                                        'This assignment is closed. Ask your instructor if you need more time.',
-                                    )}
-                                </p>
-                            )
-                        )}
-
-                        {submission.canWithdraw && (
-                            <WithdrawButton publicationId={publication.id} />
-                        )}
-
                         {versions.length > 0 && (
-                            <section
-                                aria-labelledby="versions-title"
-                                className="space-y-3"
+                            <Section
+                                id="versions-title"
+                                title={t('What you submitted')}
                             >
-                                <h2
-                                    id="versions-title"
-                                    className="text-lg font-semibold"
-                                >
-                                    {t('What you submitted')}
-                                </h2>
-                                <ul className="space-y-3">
-                                    {versions.map((v) => (
+                                <ol className="space-y-3">
+                                    {versions.map((v, index) => (
                                         <li
                                             key={v.id}
-                                            className="rounded-lg border bg-card p-4"
+                                            className="rounded-xl border bg-card p-4 shadow-xs"
                                         >
-                                            <p className="flex flex-wrap items-center gap-x-3 text-sm">
-                                                <span className="font-medium">
+                                            <div className="flex flex-wrap items-center gap-2 text-sm">
+                                                <Badge
+                                                    variant={
+                                                        index === 0
+                                                            ? 'default'
+                                                            : 'neutral'
+                                                    }
+                                                >
                                                     {t('Version :n', {
                                                         n: v.number,
                                                     })}
-                                                </span>
+                                                </Badge>
                                                 <time
                                                     className="tabular text-muted-foreground"
                                                     dateTime={v.submittedAt}
@@ -220,13 +239,17 @@ export default function AssignmentShow(props: Props) {
                                                     href={path(
                                                         `receipts/${v.id}`,
                                                     )}
-                                                    className="tabular ml-auto text-primary hover:underline"
+                                                    className="tabular ml-auto inline-flex items-center gap-1 rounded-md font-semibold text-primary hover:underline"
                                                 >
+                                                    <ReceiptText
+                                                        aria-hidden="true"
+                                                        className="size-4"
+                                                    />
                                                     {v.receiptCode}
                                                 </Link>
-                                            </p>
+                                            </div>
                                             {v.text && (
-                                                <p className="mt-2 text-sm whitespace-pre-line">
+                                                <p className="mt-3 text-sm whitespace-pre-line">
                                                     {v.text}
                                                 </p>
                                             )}
@@ -239,27 +262,113 @@ export default function AssignmentShow(props: Props) {
                                             )}
                                         </li>
                                     ))}
-                                </ul>
-                            </section>
+                                </ol>
+                            </Section>
                         )}
 
-                        <CommentsBlock
+                        <ClassComments
                             publicationId={publication.id}
-                            submissionId={submission.id}
-                            privateComments={props.privateComments}
                             publicComments={props.publicComments}
                         />
                     </div>
 
-                    <aside className="space-y-3">
-                        <h2 className="font-semibold">{t('Status history')}</h2>
-                        {props.timeline.length === 0 ? (
-                            <p className="text-sm text-muted-foreground">
-                                {t('Nothing submitted yet.')}
-                            </p>
-                        ) : (
-                            <SubmissionTimeline events={props.timeline} />
-                        )}
+                    {/* The one card that matters most: state, score and the submit action. */}
+                    <aside className="order-1 space-y-4 lg:sticky lg:top-20 lg:order-2 lg:self-start">
+                        <section
+                            aria-labelledby="submit-title"
+                            className="space-y-5 rounded-xl border bg-card p-5 shadow-sm"
+                        >
+                            <div className="flex items-center justify-between gap-3">
+                                <h2
+                                    id="submit-title"
+                                    className="text-lg font-semibold"
+                                >
+                                    {t('Your work')}
+                                </h2>
+                                <SubmissionStatus state={submission.state} />
+                            </div>
+
+                            {submission.grade && (
+                                <div className="flex items-center gap-3 rounded-lg bg-status-graded-soft p-3">
+                                    <Award
+                                        aria-hidden="true"
+                                        className="size-5 text-status-graded"
+                                    />
+                                    <p className="tabular text-sm">
+                                        <span className="text-2xl font-semibold text-status-graded">
+                                            {formatPoints(
+                                                submission.grade.points,
+                                            )}
+                                        </span>{' '}
+                                        <span className="text-muted-foreground">
+                                            /{' '}
+                                            {formatPoints(assignment.maxPoints)}
+                                        </span>
+                                    </p>
+                                </div>
+                            )}
+
+                            {submission.grade?.rubric && (
+                                <RubricResult rows={submission.grade.rubric} />
+                            )}
+
+                            {submission.canSubmit ? (
+                                <SubmitForm
+                                    publicationId={publication.id}
+                                    email={auth.user.email}
+                                />
+                            ) : (
+                                publication.closed &&
+                                submission.state === 'not_submitted' && (
+                                    <Alert variant="warning">
+                                        <Lock aria-hidden="true" />
+                                        <AlertDescription>
+                                            {t(
+                                                'This assignment is closed. Ask your instructor if you need more time.',
+                                            )}
+                                        </AlertDescription>
+                                    </Alert>
+                                )
+                            )}
+
+                            {submission.canWithdraw && (
+                                <WithdrawButton
+                                    publicationId={publication.id}
+                                />
+                            )}
+                        </section>
+
+                        <PrivateComments
+                            publicationId={publication.id}
+                            privateComments={props.privateComments}
+                        />
+
+                        <details className="group rounded-xl border bg-card shadow-xs">
+                            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 p-4 font-semibold">
+                                <span className="flex items-center gap-2">
+                                    <History
+                                        aria-hidden="true"
+                                        className="size-4 text-muted-foreground"
+                                    />
+                                    {t('Status history')}
+                                </span>
+                                <ChevronDown
+                                    aria-hidden="true"
+                                    className="size-4 text-muted-foreground transition-transform group-open:rotate-180"
+                                />
+                            </summary>
+                            <div className="border-t p-4">
+                                {props.timeline.length === 0 ? (
+                                    <p className="text-sm text-muted-foreground">
+                                        {t('Nothing submitted yet.')}
+                                    </p>
+                                ) : (
+                                    <SubmissionTimeline
+                                        events={props.timeline}
+                                    />
+                                )}
+                            </div>
+                        </details>
                     </aside>
                 </div>
             </PageBody>
@@ -270,35 +379,17 @@ export default function AssignmentShow(props: Props) {
 function SubmitForm({
     publicationId,
     email,
-    driveConnected,
-    driveCopies,
 }: {
     publicationId: number;
     email: string;
-    driveConnected: boolean;
-    driveCopies: DriveCopyData[];
 }) {
     const t = useT();
     const path = useInstitutionPath();
     const [confirmEmpty, setConfirmEmpty] = useState(false);
-    const [driveFiles, setDriveFiles] = useState<DrivePick[]>([]);
-
-    const attachCopy = async (copy: DriveCopyData) => {
-        const m = document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]+)/);
-        const res = await fetch(path(`drive/copies/${copy.id}`), {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: {
-                Accept: 'application/json',
-                'X-XSRF-TOKEN': m ? decodeURIComponent(m[1]) : '',
-            },
-        });
-
-        if (res.ok) {
-            const file = (await res.json()) as DrivePick;
-            setDriveFiles((prev) => [...prev, file]);
-        }
-    };
+    const [pending, setPending] = useState<UploadPending>({
+        uploading: 0,
+        failed: 0,
+    });
     const form = useForm({
         text: '',
         files: [] as UploadedFile[],
@@ -308,10 +399,7 @@ function SubmitForm({
     const send = (allowEmpty: boolean) => {
         form.transform((data) => ({
             text: data.text,
-            file_ids: [
-                ...data.files.map((f) => f.id),
-                ...driveFiles.map((f) => f.id),
-            ],
+            file_ids: data.files.map((f) => f.id),
             links: data.links.filter((l) => l.url.trim() !== ''),
             confirm_empty: allowEmpty,
         }));
@@ -320,6 +408,17 @@ function SubmitForm({
             onError: (errors) => {
                 if ('empty' in errors) {
                     setConfirmEmpty(true);
+
+                    return;
+                }
+
+                // Errors not tied to the file field (closed, already submitted) are toasts.
+                const other = Object.entries(errors).find(
+                    ([key]) => key !== 'files',
+                );
+
+                if (other) {
+                    notify.error(String(other[1]));
                 }
             },
         });
@@ -328,128 +427,13 @@ function SubmitForm({
     const errors = form.errors as Record<string, string | undefined>;
 
     return (
-        <section
-            aria-labelledby="submit-title"
-            className="space-y-5 rounded-lg border bg-card p-5"
-        >
-            <h2 id="submit-title" className="text-lg font-semibold">
-                {t('Your work')}
-            </h2>
+        <div className="space-y-4">
             <AccountIndicator email={email} />
             <FileUploader
                 value={form.data.files}
                 onChange={(files) => form.setData('files', files)}
+                onPendingChange={setPending}
             />
-            <div className="space-y-2">
-                {driveCopies.length > 0 && (
-                    <ul className="space-y-2">
-                        {driveCopies.map((copy) => (
-                            <li
-                                key={`${copy.id}-${copy.title}`}
-                                className="flex flex-wrap items-center gap-3 rounded-lg border p-3 text-sm"
-                            >
-                                <HardDrive
-                                    aria-hidden="true"
-                                    className="size-4 text-muted-foreground"
-                                />
-                                <span className="min-w-0 flex-1">
-                                    {t('Your copy of :name', {
-                                        name: copy.title,
-                                    })}
-                                    {copy.status === 'pending' && (
-                                        <span className="block text-muted-foreground">
-                                            {t(
-                                                'Your copy is being made. Reload in a moment.',
-                                            )}
-                                        </span>
-                                    )}
-                                    {copy.status === 'failed' && (
-                                        <span className="block text-status-missing">
-                                            {t(
-                                                'Your copy could not be made: :reason. Upload your work as a file instead.',
-                                                { reason: copy.error ?? '' },
-                                            )}
-                                        </span>
-                                    )}
-                                </span>
-                                {copy.url && (
-                                    <a
-                                        href={copy.url}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="text-primary hover:underline"
-                                    >
-                                        {t('Open in Google Drive')}
-                                    </a>
-                                )}
-                                {copy.status === 'ready' &&
-                                    !driveFiles.some(
-                                        (f) => f.name === copy.title,
-                                    ) && (
-                                        <Button
-                                            type="button"
-                                            size="sm"
-                                            variant="outline"
-                                            onClick={() =>
-                                                void attachCopy(copy)
-                                            }
-                                        >
-                                            {t('Attach this copy')}
-                                        </Button>
-                                    )}
-                            </li>
-                        ))}
-                    </ul>
-                )}
-                {driveFiles.length > 0 && (
-                    <ul className="divide-y rounded-lg border text-sm">
-                        {driveFiles.map((f) => (
-                            <li
-                                key={f.id}
-                                className="flex items-center gap-3 px-3 py-2.5"
-                            >
-                                <HardDrive
-                                    aria-hidden="true"
-                                    className="size-4 text-muted-foreground"
-                                />
-                                <span className="min-w-0 flex-1 truncate">
-                                    {f.name}
-                                </span>
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon"
-                                    className="size-7"
-                                    aria-label={t('Remove :name', {
-                                        name: f.name,
-                                    })}
-                                    onClick={() =>
-                                        setDriveFiles((prev) =>
-                                            prev.filter((x) => x.id !== f.id),
-                                        )
-                                    }
-                                >
-                                    <Trash2
-                                        aria-hidden="true"
-                                        className="size-4"
-                                    />
-                                </Button>
-                            </li>
-                        ))}
-                    </ul>
-                )}
-                <DrivePicker
-                    connected={driveConnected}
-                    onPicked={(files) =>
-                        setDriveFiles((prev) => [...prev, ...files])
-                    }
-                />
-                <p className="text-sm text-muted-foreground">
-                    {t(
-                        'A PDF copy of each Drive file is saved when you submit. You keep editing your own file as usual.',
-                    )}
-                </p>
-            </div>
             <InputError message={errors.files} />
 
             <div className="space-y-2">
@@ -503,22 +487,49 @@ function SubmitForm({
                 </Button>
             </div>
 
-            <div className="grid gap-2">
-                <Label htmlFor="text">
-                    {t('Text answer or note to the instructor')}
-                </Label>
+            <Field
+                label={t('Text answer or note to the instructor')}
+                htmlFor="text"
+            >
                 <Textarea
                     id="text"
-                    rows={4}
+                    rows={3}
                     value={form.data.text}
                     onChange={(e) => form.setData('text', e.target.value)}
                 />
-            </div>
+            </Field>
 
-            <div className="flex flex-wrap items-center gap-4">
-                <Button onClick={() => send(false)} disabled={form.processing}>
-                    <Send aria-hidden="true" />
-                    {t('Submit')}
+            <div className="space-y-2">
+                {/* A file still uploading (or failed) would be left out: wait for it. */}
+                <Button
+                    size="lg"
+                    className="w-full"
+                    onClick={() => send(false)}
+                    disabled={
+                        form.processing ||
+                        pending.uploading > 0 ||
+                        pending.failed > 0
+                    }
+                >
+                    {pending.uploading > 0 ? (
+                        <>
+                            <LoaderCircle
+                                aria-hidden="true"
+                                className="animate-spin"
+                            />
+                            {t('Waiting for files to upload')}
+                        </>
+                    ) : pending.failed > 0 ? (
+                        <>
+                            <TriangleAlert aria-hidden="true" />
+                            {t('Remove the failed file first')}
+                        </>
+                    ) : (
+                        <>
+                            <Send aria-hidden="true" />
+                            {t('Submit')}
+                        </>
+                    )}
                 </Button>
                 <VisibilityNote />
             </div>
@@ -544,7 +555,7 @@ function SubmitForm({
                     </AlertDialogFooter>
                 </AlertDialogContent>
             </AlertDialog>
-        </section>
+        </div>
     );
 }
 
@@ -555,7 +566,11 @@ function WithdrawButton({ publicationId }: { publicationId: number }) {
 
     return (
         <>
-            <Button variant="outline" onClick={() => setOpen(true)}>
+            <Button
+                variant="outline"
+                className="w-full"
+                onClick={() => setOpen(true)}
+            >
                 <Undo2 aria-hidden="true" />
                 {t('Withdraw submission')}
             </Button>
@@ -594,127 +609,180 @@ function WithdrawButton({ publicationId }: { publicationId: number }) {
     );
 }
 
-/** Class comments and private comments in separate, clearly marked areas (COM-1). */
-function CommentsBlock({
+/** Private comments: only the student and teaching staff (COM-1, purple surface). */
+function PrivateComments({
     publicationId,
-    submissionId,
     privateComments,
-    publicComments,
 }: {
     publicationId: number;
-    submissionId: number | null;
     privateComments: CommentData[];
-    publicComments?: CommentData[];
 }) {
     const t = useT();
     const path = useInstitutionPath();
-    const privateForm = useForm({ body: '' });
-    const publicForm = useForm({ body: '' });
+    const form = useForm({ body: '' });
 
     return (
-        <div className="grid gap-8 md:grid-cols-2">
-            <section aria-labelledby="private-title" className="space-y-3">
-                <h2 id="private-title" className="font-semibold">
+        <section
+            aria-labelledby="private-title"
+            className="space-y-3 rounded-xl border border-private/25 bg-private-soft p-4"
+        >
+            <div className="space-y-0.5">
+                <h2
+                    id="private-title"
+                    className="flex items-center gap-2 font-semibold text-private"
+                >
+                    <Lock aria-hidden="true" className="size-4" />
                     {t('Private comments')}
                 </h2>
                 <p className="text-sm text-muted-foreground">
                     {t('Only you and the teaching staff see these.')}
                 </p>
-                {privateComments.map((c) => (
-                    <Comment key={c.id} comment={c} />
-                ))}
-                {submissionId !== null ? (
-                    <form
-                        className="space-y-2"
-                        onSubmit={(e) => {
-                            e.preventDefault();
-                            privateForm.post(
-                                path(`submissions/${submissionId}/comments`),
-                                {
-                                    preserveScroll: true,
-                                    onSuccess: () => privateForm.reset(),
-                                },
-                            );
-                        }}
-                    >
-                        <Label htmlFor="private-body" className="sr-only">
-                            {t('Private comment')}
-                        </Label>
-                        <Textarea
-                            id="private-body"
-                            rows={2}
-                            value={privateForm.data.body}
-                            onChange={(e) =>
-                                privateForm.setData('body', e.target.value)
-                            }
-                        />
-                        <Button
-                            size="sm"
-                            type="submit"
-                            disabled={privateForm.data.body.trim() === ''}
-                        >
-                            {t('Send privately')}
-                        </Button>
-                    </form>
-                ) : (
-                    <p className="text-sm text-muted-foreground">
-                        {t(
-                            'You can comment privately after you open or submit this assignment.',
-                        )}
+            </div>
+            <form
+                className="space-y-2"
+                onSubmit={(e) => {
+                    e.preventDefault();
+                    form.post(
+                        path(`assignments/${publicationId}/private-comments`),
+                        {
+                            preserveScroll: true,
+                            onSuccess: () => form.reset(),
+                            onError: notifyFirstError,
+                        },
+                    );
+                }}
+            >
+                <Label htmlFor="private-body" className="sr-only">
+                    {t('Private comment')}
+                </Label>
+                <Textarea
+                    id="private-body"
+                    rows={2}
+                    value={form.data.body}
+                    onChange={(e) => form.setData('body', e.target.value)}
+                    aria-invalid={!!form.errors.body || undefined}
+                />
+                <InputError message={form.errors.body} />
+                <Button
+                    size="sm"
+                    type="submit"
+                    disabled={form.data.body.trim() === ''}
+                >
+                    <Send aria-hidden="true" />
+                    {t('Send privately')}
+                </Button>
+            </form>
+            {/* Newest first under the box, so the box stays in place. */}
+            {[...privateComments].reverse().map((c) => (
+                <Comment key={c.id} comment={c} />
+            ))}
+        </section>
+    );
+}
+
+/**
+ * Returned for revision (or excused): the reason at the top of the page, so
+ * the student sees it without opening the submission history.
+ */
+function SubmissionNotice({
+    notice,
+}: {
+    notice: NonNullable<Props['notice']>;
+}) {
+    const t = useT();
+    const returned = notice.kind === 'returned';
+    const Icon = returned ? Undo2 : Info;
+
+    return (
+        <Alert variant={returned ? 'warning' : 'info'}>
+            <Icon aria-hidden="true" />
+            <AlertTitle className="font-semibold">
+                {returned
+                    ? t('Returned to you for revision')
+                    : t('You are excused from this assignment')}
+            </AlertTitle>
+            <AlertDescription className="space-y-1.5">
+                {notice.reason && (
+                    <p className="whitespace-pre-line text-foreground">
+                        {notice.reason}
                     </p>
                 )}
-            </section>
-            <section aria-labelledby="public-title" className="space-y-3">
-                <h2 id="public-title" className="font-semibold">
-                    {t('Class comments')}
-                </h2>
-                <p className="text-sm text-muted-foreground">
-                    {t('Everyone in the class sees these.')}
+                <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                    <span>{t('By :name', { name: notice.actor })}</span>
+                    <span>{formatDateTime(notice.at)}</span>
+                    {returned && notice.newDueAt && (
+                        <span className="font-medium text-foreground">
+                            {t('New due date: :date', {
+                                date: formatDateTime(notice.newDueAt),
+                            })}
+                        </span>
+                    )}
                 </p>
-                <Deferred
-                    data="publicComments"
-                    fallback={<ListPageSkeleton rows={1} />}
-                >
-                    <>
-                        {(publicComments ?? []).map((c) => (
-                            <Comment key={c.id} comment={c} />
-                        ))}
-                    </>
-                </Deferred>
-                <form
-                    className="space-y-2"
-                    onSubmit={(e) => {
-                        e.preventDefault();
-                        publicForm.post(
-                            path(`assignments/${publicationId}/comments`),
-                            {
-                                preserveScroll: true,
-                                onSuccess: () => publicForm.reset(),
-                            },
-                        );
-                    }}
-                >
-                    <Label htmlFor="public-body" className="sr-only">
-                        {t('Class comment')}
-                    </Label>
-                    <Textarea
-                        id="public-body"
-                        rows={2}
-                        value={publicForm.data.body}
-                        onChange={(e) =>
-                            publicForm.setData('body', e.target.value)
-                        }
-                    />
-                    <Button
-                        size="sm"
-                        variant="outline"
-                        type="submit"
-                        disabled={publicForm.data.body.trim() === ''}
-                    >
-                        {t('Post to class')}
-                    </Button>
-                </form>
-            </section>
-        </div>
+            </AlertDescription>
+        </Alert>
+    );
+}
+
+/** The released score per rubric criterion, with the level and the grader's note. */
+function RubricResult({ rows }: { rows: RubricRow[] }) {
+    const t = useT();
+
+    return (
+        <section aria-labelledby="rubric-result-title" className="space-y-2">
+            <h3
+                id="rubric-result-title"
+                className="text-sm font-semibold text-muted-foreground"
+            >
+                {t('Score by rubric')}
+            </h3>
+            <ul className="divide-y rounded-lg border">
+                {rows.map((row, i) => {
+                    const ratio =
+                        Number(row.max) > 0
+                            ? Number(row.points) / Number(row.max)
+                            : 0;
+
+                    return (
+                        <li key={i} className="space-y-1.5 p-3">
+                            <div className="flex items-start justify-between gap-3">
+                                <p className="min-w-0 text-sm font-medium">
+                                    {row.title}
+                                </p>
+                                <p className="tabular shrink-0 text-sm">
+                                    <span className="font-semibold">
+                                        {formatPoints(row.points)}
+                                    </span>
+                                    <span className="text-muted-foreground">
+                                        {' '}
+                                        / {formatPoints(row.max)}
+                                    </span>
+                                </p>
+                            </div>
+                            <div
+                                aria-hidden="true"
+                                className="h-1.5 overflow-hidden rounded-full bg-secondary"
+                            >
+                                <div
+                                    className="h-full rounded-full bg-status-graded"
+                                    style={{
+                                        width: `${Math.min(100, Math.max(0, ratio * 100))}%`,
+                                    }}
+                                />
+                            </div>
+                            {row.level && (
+                                <Badge variant="neutral" size="sm">
+                                    {row.level}
+                                </Badge>
+                            )}
+                            {row.comment && (
+                                <p className="text-sm whitespace-pre-line text-muted-foreground">
+                                    {row.comment}
+                                </p>
+                            )}
+                        </li>
+                    );
+                })}
+            </ul>
+        </section>
     );
 }

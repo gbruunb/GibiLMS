@@ -10,6 +10,7 @@ use App\Modules\Quizzes\Actions\SubmitAttempt;
 use App\Modules\Quizzes\Data\QuizPresenter;
 use App\Modules\Quizzes\Models\QuizAttempt;
 use App\Modules\Quizzes\Models\QuizOverride;
+use App\Modules\Quizzes\Models\QuizQuestion;
 use App\Modules\Quizzes\Models\QuizSettings;
 use App\Modules\Submissions\Models\Submission;
 use Carbon\CarbonImmutable;
@@ -48,8 +49,9 @@ final class QuizTakeController extends Controller
                 'maxPoints' => $as->assignment->max_points,
                 'course' => $as->section->course->code.' '.$as->section->course->title,
                 'sectionId' => $as->section_id,
+                'hasQuestions' => QuizQuestion::query()->where('assignment_id', $as->assignment_id)->whereNull('superseded_at')->exists(),
             ],
-            'publication' => ['id' => $as->id, 'dueAt' => $as->due_at?->toIso8601String(), 'closesAt' => $as->closes_at?->toIso8601String(), 'closed' => $as->isClosed()],
+            'publication' => ['id' => $as->id, 'dueAt' => $as->due_at?->toIso8601String(), 'closesAt' => $as->closesAtFor($request->user())?->toIso8601String(), 'closed' => $as->isClosedFor($request->user())],
             'settings' => [
                 'timeLimitMinutes' => $settings->time_limit_minutes !== null ? $settings->time_limit_minutes + ($override->extra_minutes ?? 0) : null,
                 'attemptsAllowed' => $settings->max_attempts + ($override->extra_attempts ?? 0),
@@ -126,9 +128,15 @@ final class QuizTakeController extends Controller
         return redirect()->route('quiz-attempts.review', ['attempt' => $attempt->id]);
     }
 
-    public function review(QuizAttempt $attempt): Response
+    public function review(Request $request, QuizAttempt $attempt): Response|RedirectResponse
     {
         $this->authorize('view', $attempt);
+
+        // Nothing to review before it is handed in.
+        if ($attempt->isOpen() && $attempt->submission->user_id === $request->user()->id) {
+            return redirect()->route('quiz-attempts.show', ['attempt' => $attempt->id]);
+        }
+
         $submission = $attempt->submission;
         $as = $submission->assignmentSection;
         $settings = QuizSettings::query()->where('assignment_id', $as->assignment_id)->firstOrFail();

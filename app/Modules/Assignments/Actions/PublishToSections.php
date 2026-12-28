@@ -8,6 +8,7 @@ use App\Modules\Assignments\Models\Assignment;
 use App\Modules\Assignments\Models\AssignmentSection;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Publish one assignment to several sections, each with its own dates (CNT-2).
@@ -37,6 +38,13 @@ final class PublishToSections
                     'section_id' => $target['section_id'],
                 ]);
                 $wasPublished = $as->exists && $as->status === PublishStatus::Published;
+
+                // The form cannot do what "Back to draft" may not (RevertToDraft).
+                if ($wasPublished && $status === PublishStatus::Draft && $as->hasStudentWork()) {
+                    throw ValidationException::withMessages([
+                        'targets' => __('Students have already submitted, so this cannot go back to draft.'),
+                    ]);
+                }
 
                 $as->fill([
                     'publish_at' => $publishAt,

@@ -3,8 +3,13 @@ import {
     ArrowDown,
     ArrowUp,
     BookMarked,
+    BookOpen,
+    BookPlus,
+    Eye,
     FileQuestion,
     FilePlus2,
+    FileText,
+    Layers,
     Pencil,
     Plus,
     Table2,
@@ -21,6 +26,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { formatDateTime } from '@/lib/datetime';
+import { ask } from '@/lib/ask';
 import { useT } from '@/lib/i18n';
 import { useInstitutionPath } from '@/lib/institution';
 import type { PublishStatus } from '@/types';
@@ -39,6 +45,13 @@ type AssignmentRow = {
     maxPoints: string | null;
     publications: Publication[];
 };
+type MaterialRow = {
+    id: number;
+    title: string;
+    moduleId: number | null;
+    published: boolean;
+    attachments: number;
+};
 type Props = {
     course: {
         id: number;
@@ -49,14 +62,23 @@ type Props = {
     sections: {
         id: number;
         name: string;
-        role: string | null;
+        role: 'instructor' | 'ta' | 'student' | null;
         archived: boolean;
         students: number;
+        canViewRoster: boolean;
     }[];
     modules: { id: number; title: string }[];
     assignments: AssignmentRow[];
+    materials: MaterialRow[];
     can: { manage: boolean; grade: boolean; createSection: boolean };
 };
+
+// Your role in each section, shown next to its name (UAT-CLS-06).
+const sectionRoles = {
+    instructor: { label: 'Instructor', variant: 'default' },
+    ta: { label: 'Teaching assistant', variant: 'private' },
+    student: { label: 'Student', variant: 'neutral' },
+} as const;
 
 /** Course page for teaching staff: units, work and sections (CNT-1, CNT-2). */
 export default function CourseShow({
@@ -64,6 +86,7 @@ export default function CourseShow({
     sections,
     modules,
     assignments,
+    materials,
     can,
 }: Props) {
     const t = useT();
@@ -72,8 +95,13 @@ export default function CourseShow({
         ...modules.map((m) => ({
             module: m,
             items: assignments.filter((a) => a.moduleId === m.id),
+            docs: materials.filter((x) => x.moduleId === m.id),
         })),
-        { module: null, items: assignments.filter((a) => a.moduleId === null) },
+        {
+            module: null,
+            items: assignments.filter((a) => a.moduleId === null),
+            docs: materials.filter((x) => x.moduleId === null),
+        },
     ];
 
     return (
@@ -82,7 +110,24 @@ export default function CourseShow({
             <PageBody>
                 <PageHeader
                     title={course.title}
-                    description={<span className="tabular">{course.code}</span>}
+                    eyebrow={<Badge className="tabular">{course.code}</Badge>}
+                    meta={
+                        <>
+                            <Badge variant="neutral">
+                                <Users aria-hidden="true" />
+                                {t(':count sections', {
+                                    count: sections.length,
+                                })}
+                            </Badge>
+                            <Badge variant="neutral">
+                                <FileText aria-hidden="true" />
+                                {t(':count items', {
+                                    count:
+                                        assignments.length + materials.length,
+                                })}
+                            </Badge>
+                        </>
+                    }
                     back={{ href: path('courses'), label: t('Courses') }}
                     actions={
                         <>
@@ -110,6 +155,16 @@ export default function CourseShow({
                                             {t('New quiz')}
                                         </Link>
                                     </Button>
+                                    <Button variant="outline" asChild>
+                                        <Link
+                                            href={path(
+                                                `courses/${course.id}/materials/create`,
+                                            )}
+                                        >
+                                            <BookPlus aria-hidden="true" />
+                                            {t('New material')}
+                                        </Link>
+                                    </Button>
                                     <Button asChild>
                                         <Link
                                             href={path(
@@ -126,7 +181,7 @@ export default function CourseShow({
                     }
                 />
 
-                <div className="grid gap-10 lg:grid-cols-[1fr_18rem]">
+                <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
                     <section
                         aria-labelledby="content-title"
                         className="space-y-6"
@@ -134,26 +189,33 @@ export default function CourseShow({
                         <h2 id="content-title" className="sr-only">
                             {t('Course content')}
                         </h2>
-                        {assignments.length === 0 && modules.length === 0 && (
-                            <EmptyState
-                                icon={BookMarked}
-                                title={t('No content yet')}
-                                description={
-                                    can.manage
-                                        ? t(
-                                              'Add a unit or week, then create assignments in it.',
-                                          )
-                                        : undefined
-                                }
-                            />
-                        )}
-                        {groups.map(({ module, items }, index) =>
-                            module === null && items.length === 0 ? null : (
+                        {assignments.length === 0 &&
+                            materials.length === 0 &&
+                            modules.length === 0 && (
+                                <div className="rounded-xl border border-dashed bg-card">
+                                    <EmptyState
+                                        icon={BookMarked}
+                                        title={t('No content yet')}
+                                        description={
+                                            can.manage
+                                                ? t(
+                                                      'Add a unit or week, then create materials and assignments in it.',
+                                                  )
+                                                : undefined
+                                        }
+                                    />
+                                </div>
+                            )}
+                        {groups.map(({ module, items, docs }, index) =>
+                            module === null &&
+                            items.length === 0 &&
+                            docs.length === 0 ? null : (
                                 <ModuleBlock
                                     key={module?.id ?? 'none'}
                                     course={course}
                                     module={module}
                                     items={items}
+                                    docs={docs}
                                     canManage={can.manage}
                                     first={index === 0}
                                     last={index === modules.length - 1}
@@ -164,52 +226,76 @@ export default function CourseShow({
                         {can.manage && <AddModule courseId={course.id} />}
                     </section>
 
-                    <aside className="space-y-8">
+                    <aside className="space-y-4 lg:sticky lg:top-20 lg:self-start">
                         <section
                             aria-labelledby="sections-title"
-                            className="space-y-3"
+                            className="space-y-3 rounded-xl border bg-card p-4 shadow-xs"
                         >
                             <h2 id="sections-title" className="font-semibold">
                                 {t('Sections')}
                             </h2>
-                            <ul className="divide-y rounded-lg border bg-card">
+                            <ul className="divide-y overflow-hidden rounded-lg border">
                                 {sections.map((s) => (
                                     <li
                                         key={s.id}
-                                        className="flex items-center gap-2 px-3 py-2.5"
+                                        className="flex items-center gap-3 px-3 py-2.5"
                                     >
-                                        <Link
-                                            href={path(`sections/${s.id}`)}
-                                            className="min-w-0 flex-1 truncate font-medium hover:underline"
-                                        >
-                                            {s.name}
-                                        </Link>
-                                        <span className="tabular text-sm text-muted-foreground">
+                                        <div className="grid min-w-0 flex-1 justify-items-start gap-1">
+                                            <Link
+                                                href={path(`sections/${s.id}`)}
+                                                className="max-w-full truncate font-semibold hover:text-primary"
+                                            >
+                                                {s.name}
+                                            </Link>
+                                            {s.role && (
+                                                <Badge
+                                                    variant={
+                                                        sectionRoles[s.role]
+                                                            .variant
+                                                    }
+                                                    size="sm"
+                                                >
+                                                    {t(
+                                                        sectionRoles[s.role]
+                                                            .label,
+                                                    )}
+                                                </Badge>
+                                            )}
+                                        </div>
+                                        <span className="tabular shrink-0 text-sm text-muted-foreground">
                                             {t(':count students', {
                                                 count: s.students,
                                             })}
                                         </span>
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="size-8"
-                                            asChild
-                                        >
-                                            <Link
-                                                href={path(
-                                                    `sections/${s.id}/members`,
-                                                )}
-                                                aria-label={t(
-                                                    'Members of :name',
-                                                    { name: s.name },
-                                                )}
+                                        {s.canViewRoster ? (
+                                            <Button
+                                                variant="ghost"
+                                                size="icon"
+                                                className="size-8 shrink-0"
+                                                asChild
                                             >
-                                                <Users
-                                                    aria-hidden="true"
-                                                    className="size-4"
-                                                />
-                                            </Link>
-                                        </Button>
+                                                <Link
+                                                    href={path(
+                                                        `sections/${s.id}/members`,
+                                                    )}
+                                                    aria-label={t(
+                                                        'Members of :name',
+                                                        { name: s.name },
+                                                    )}
+                                                >
+                                                    <Users
+                                                        aria-hidden="true"
+                                                        className="size-4"
+                                                    />
+                                                </Link>
+                                            </Button>
+                                        ) : (
+                                            // Keeps the student counts lined up.
+                                            <span
+                                                aria-hidden="true"
+                                                className="size-8 shrink-0"
+                                            />
+                                        )}
                                     </li>
                                 ))}
                             </ul>
@@ -221,7 +307,7 @@ export default function CourseShow({
                         {can.manage && (
                             <section
                                 aria-labelledby="settings-title"
-                                className="space-y-3"
+                                className="space-y-3 rounded-xl border bg-card p-4 shadow-xs"
                             >
                                 <h2
                                     id="settings-title"
@@ -248,7 +334,7 @@ export default function CourseShow({
                                     />
                                     <Label
                                         htmlFor="missing-zero"
-                                        className="leading-snug font-normal"
+                                        className="leading-normal font-normal"
                                     >
                                         {t('Count missing work as 0 in totals')}
                                         <span className="block text-sm text-muted-foreground">
@@ -271,6 +357,7 @@ function ModuleBlock({
     course,
     module,
     items,
+    docs,
     canManage,
     first,
     last,
@@ -279,6 +366,7 @@ function ModuleBlock({
     course: Props['course'];
     module: { id: number; title: string } | null;
     items: AssignmentRow[];
+    docs: MaterialRow[];
     canManage: boolean;
     first: boolean;
     last: boolean;
@@ -311,8 +399,8 @@ function ModuleBlock({
     };
 
     return (
-        <section className="space-y-2">
-            <div className="flex items-center gap-2">
+        <section className="overflow-hidden rounded-xl border bg-card shadow-xs">
+            <div className="flex min-h-12 items-center gap-2 border-b bg-surface px-4 py-2">
                 {editing && module ? (
                     <form
                         className="flex flex-1 items-center gap-2"
@@ -337,22 +425,37 @@ function ModuleBlock({
                             }
                             autoFocus
                         />
-                        <Button size="sm" type="submit">
+                        <Button
+                            size="sm"
+                            type="submit"
+                            disabled={
+                                form.processing ||
+                                !form.isDirty ||
+                                form.data.title.trim() === ''
+                            }
+                        >
                             {t('Save')}
                         </Button>
                     </form>
                 ) : (
-                    <h3 className="flex-1 font-semibold">
+                    <h3 className="flex flex-1 items-center gap-2 font-semibold">
+                        <Layers
+                            aria-hidden="true"
+                            className="size-4 text-muted-foreground"
+                        />
                         {module?.title ?? t('Not in a unit')}
+                        <Badge variant="neutral" size="sm" className="tabular">
+                            {items.length + docs.length}
+                        </Badge>
                     </h3>
                 )}
                 {canManage && module && !editing && (
                     <div className="flex">
                         <Button
                             variant="ghost"
-                            size="icon"
-                            className="size-8"
-                            disabled={first}
+                            size="icon-sm"
+                            className={first ? 'invisible' : undefined}
+                            aria-hidden={first || undefined}
                             onClick={() => move(-1)}
                             aria-label={t('Move up')}
                         >
@@ -360,9 +463,9 @@ function ModuleBlock({
                         </Button>
                         <Button
                             variant="ghost"
-                            size="icon"
-                            className="size-8"
-                            disabled={last}
+                            size="icon-sm"
+                            className={last ? 'invisible' : undefined}
+                            aria-hidden={last || undefined}
                             onClick={() => move(1)}
                             aria-label={t('Move down')}
                         >
@@ -370,8 +473,7 @@ function ModuleBlock({
                         </Button>
                         <Button
                             variant="ghost"
-                            size="icon"
-                            className="size-8"
+                            size="icon-sm"
                             onClick={() => setEditing(true)}
                             aria-label={t('Rename')}
                         >
@@ -379,16 +481,17 @@ function ModuleBlock({
                         </Button>
                         <Button
                             variant="ghost"
-                            size="icon"
-                            className="size-8"
+                            size="icon-sm"
                             aria-label={t('Delete unit')}
-                            onClick={() => {
+                            onClick={async () => {
                                 if (
-                                    window.confirm(
-                                        t(
-                                            'Delete this unit? Its work stays in the course under "Not in a unit".',
+                                    await ask({
+                                        message: t(
+                                            'Delete this unit? Its materials and work stay in the course under "Not in a unit".',
                                         ),
-                                    )
+                                        confirmLabel: t('Delete unit'),
+                                        destructive: true,
+                                    })
                                 ) {
                                     router.delete(
                                         path(
@@ -404,56 +507,95 @@ function ModuleBlock({
                     </div>
                 )}
             </div>
-            {items.length === 0 ? (
-                <p className="rounded-lg border border-dashed px-4 py-3 text-sm text-muted-foreground">
-                    {t('No work in this unit yet.')}
+            {docs.length > 0 && (
+                <ul aria-label={t('Materials')} className="divide-y border-b">
+                    {docs.map((m, i) => (
+                        <MaterialItem
+                            key={m.id}
+                            material={m}
+                            canManage={canManage}
+                            first={i === 0}
+                            last={i === docs.length - 1}
+                        />
+                    ))}
+                </ul>
+            )}
+            {items.length === 0 && docs.length === 0 ? (
+                <p className="px-4 py-5 text-center text-sm text-muted-foreground">
+                    {t('Nothing in this unit yet.')}
                 </p>
-            ) : (
-                <ul className="divide-y rounded-lg border bg-card">
+            ) : items.length === 0 ? null : (
+                <ul aria-label={t('Work')} className="divide-y">
                     {items.map((a) => (
                         <li
                             key={a.id}
-                            className="flex flex-wrap items-center gap-3 px-4 py-3"
+                            className="flex flex-wrap items-center gap-3 px-4 py-3 transition-colors hover:bg-accent/40"
                         >
-                            <div className="min-w-0 flex-1">
-                                <p className="flex items-center gap-1.5 font-medium">
-                                    {a.type === 'quiz' && (
-                                        <FileQuestion
-                                            aria-label={t('Quiz')}
-                                            className="size-4 text-muted-foreground"
-                                        />
-                                    )}
-                                    {a.title}
-                                </p>
-                                <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                            <span className="hidden size-10 shrink-0 items-center justify-center rounded-lg bg-secondary text-muted-foreground sm:flex">
+                                {a.type === 'quiz' ? (
+                                    <FileQuestion
+                                        aria-label={t('Quiz')}
+                                        className="size-5"
+                                    />
+                                ) : (
+                                    <FileText
+                                        aria-hidden="true"
+                                        className="size-5"
+                                    />
+                                )}
+                            </span>
+                            <div className="min-w-0 flex-1 space-y-1.5">
+                                <p className="font-semibold">{a.title}</p>
+                                <ul className="flex flex-wrap gap-1.5">
                                     {a.publications.length === 0 && (
                                         <li>
-                                            {t('Not published to any section')}
+                                            <Badge variant="outline">
+                                                {t(
+                                                    'Not published to any section',
+                                                )}
+                                            </Badge>
                                         </li>
                                     )}
-                                    {a.publications.map((p) => (
-                                        <li key={p.id}>
-                                            {canManage ||
-                                            p.status === 'published' ? (
-                                                <Link
-                                                    href={path(
-                                                        `publications/${p.id}/grading`,
-                                                    )}
-                                                    className="hover:underline"
-                                                >
-                                                    {p.section}
-                                                </Link>
-                                            ) : (
-                                                p.section
-                                            )}
-                                            {': '}
-                                            {p.status === 'published'
+                                    {a.publications.map((p) => {
+                                        const label = `${p.section}: ${
+                                            p.status === 'published'
                                                 ? p.dueAt
                                                     ? formatDateTime(p.dueAt)
                                                     : t('no due date')
-                                                : statusLabel[p.status]}
-                                        </li>
-                                    ))}
+                                                : statusLabel[p.status]
+                                        }`;
+                                        const variant =
+                                            p.status === 'published'
+                                                ? 'info'
+                                                : p.status === 'scheduled'
+                                                  ? 'warning'
+                                                  : 'neutral';
+
+                                        return (
+                                            <li key={p.id}>
+                                                {canManage ||
+                                                p.status === 'published' ? (
+                                                    <Badge
+                                                        variant={variant}
+                                                        asChild
+                                                    >
+                                                        <Link
+                                                            href={path(
+                                                                `publications/${p.id}/grading`,
+                                                            )}
+                                                            className="hover:brightness-95"
+                                                        >
+                                                            {label}
+                                                        </Link>
+                                                    </Badge>
+                                                ) : (
+                                                    <Badge variant={variant}>
+                                                        {label}
+                                                    </Badge>
+                                                )}
+                                            </li>
+                                        );
+                                    })}
                                 </ul>
                             </div>
                             {a.maxPoints && (
@@ -464,7 +606,7 @@ function ModuleBlock({
                                 </Badge>
                             )}
                             {canManage && (
-                                <Button variant="ghost" size="sm" asChild>
+                                <Button variant="outline" size="sm" asChild>
                                     <Link
                                         href={
                                             a.type === 'quiz'
@@ -483,7 +625,124 @@ function ModuleBlock({
                     ))}
                 </ul>
             )}
+            {canManage && (
+                <div className="border-t px-2 py-1.5">
+                    <Button variant="ghost" size="sm" asChild>
+                        <Link
+                            href={path(
+                                `courses/${course.id}/materials/create${
+                                    module ? `?module=${module.id}` : ''
+                                }`,
+                            )}
+                        >
+                            <Plus aria-hidden="true" />
+                            {t('Add material here')}
+                        </Link>
+                    </Button>
+                </div>
+            )}
         </section>
+    );
+}
+
+/** A material in a unit: open it, or (staff) reorder and edit it. */
+function MaterialItem({
+    material,
+    canManage,
+    first,
+    last,
+}: {
+    material: MaterialRow;
+    canManage: boolean;
+    first: boolean;
+    last: boolean;
+}) {
+    const t = useT();
+    const path = useInstitutionPath();
+    const move = (direction: 'up' | 'down') =>
+        router.post(
+            path(`materials/${material.id}/move`),
+            { direction },
+            { preserveScroll: true },
+        );
+
+    return (
+        <li className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-accent/40">
+            <span className="hidden size-10 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary-soft-foreground sm:flex">
+                <BookOpen aria-hidden="true" className="size-5" />
+            </span>
+            <div className="min-w-0 flex-1 space-y-1">
+                <Link
+                    href={path(`materials/${material.id}`)}
+                    className="font-semibold hover:text-primary"
+                >
+                    {material.title}
+                </Link>
+                <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge variant="neutral" size="sm">
+                        {t('Material')}
+                    </Badge>
+                    {!material.published && (
+                        <Badge variant="warning" size="sm">
+                            {t('Draft')}
+                        </Badge>
+                    )}
+                    {material.attachments > 0 && (
+                        <Badge variant="outline" size="sm" className="tabular">
+                            {t(':count files and links', {
+                                count: material.attachments,
+                            })}
+                        </Badge>
+                    )}
+                </div>
+            </div>
+            {canManage && (
+                <div className="flex shrink-0 items-center">
+                    <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className={first ? 'invisible' : undefined}
+                        aria-hidden={first || undefined}
+                        onClick={() => move('up')}
+                        aria-label={t('Move up')}
+                    >
+                        <ArrowUp aria-hidden="true" className="size-4" />
+                    </Button>
+                    <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className={last ? 'invisible' : undefined}
+                        aria-hidden={last || undefined}
+                        onClick={() => move('down')}
+                        aria-label={t('Move down')}
+                    >
+                        <ArrowDown aria-hidden="true" className="size-4" />
+                    </Button>
+                    {!material.published && (
+                        <Button
+                            size="sm"
+                            className="mr-2"
+                            onClick={() =>
+                                router.post(
+                                    path(`materials/${material.id}/publish`),
+                                    {},
+                                    { preserveScroll: true },
+                                )
+                            }
+                        >
+                            <Eye aria-hidden="true" />
+                            {t('Publish')}
+                        </Button>
+                    )}
+                    <Button variant="outline" size="sm" asChild>
+                        <Link href={path(`materials/${material.id}/edit`)}>
+                            <Pencil aria-hidden="true" />
+                            {t('Edit')}
+                        </Link>
+                    </Button>
+                </div>
+            )}
+        </li>
     );
 }
 

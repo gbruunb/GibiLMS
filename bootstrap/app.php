@@ -1,10 +1,11 @@
 <?php
 
-use App\Http\Middleware\EnsureHasMembership;
 use App\Http\Middleware\EnsurePlatformAdmin;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Modules\Submissions\Exceptions\InvalidSubmissionTransition;
 use App\Support\Errors\RenderErrorPage;
+use App\Support\Inertia\KeepPageAfterAction;
 use App\Support\Localization\SetLocale;
 use App\Support\Tenancy\ResolveInstitution;
 use Illuminate\Foundation\Application;
@@ -29,7 +30,6 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'institution' => ResolveInstitution::class,
-            'has-membership' => EnsureHasMembership::class,
             'platform-admin' => EnsurePlatformAdmin::class,
         ]);
 
@@ -44,6 +44,7 @@ return Application::configure(basePath: dirname(__DIR__))
             SetLocale::class,
             HandleAppearance::class,
             HandleInertiaRequests::class,
+            KeepPageAfterAction::class,
             // Page data in browser history is encrypted (to-do N5).
             EncryptHistoryMiddleware::class,
             AddLinkHeadersForPreloadedAssets::class,
@@ -54,6 +55,9 @@ return Application::configure(basePath: dirname(__DIR__))
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
 
+        // A double click or an old tab, not a fault of the server.
+        $exceptions->dontReport(InvalidSubmissionTransition::class);
+        $exceptions->render(RenderErrorPage::staleSubmission(...));
         $exceptions->render(RenderErrorPage::unauthenticated(...));
         $exceptions->respond(RenderErrorPage::respond(...));
     })->create();

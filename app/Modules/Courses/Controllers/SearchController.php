@@ -4,6 +4,7 @@ namespace App\Modules\Courses\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Courses\Queries\SearchQuery;
+use App\Support\Inertia\Deferred;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -16,7 +17,7 @@ final class SearchController extends Controller
 
         return Inertia::render('search', [
             'q' => $term,
-            'results' => mb_strlen($term) >= 2 ? Inertia::defer(fn () => $search->handle($request->user(), $term)) : null,
+            'results' => mb_strlen($term) >= 2 ? Deferred::prop(fn () => $search->handle($request->user(), $term)) : null,
         ]);
     }
 }

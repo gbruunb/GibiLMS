@@ -18,7 +18,7 @@ export default function ErrorPage(props: Props) {
         <div className="flex min-h-svh flex-col">
             <Head title={`${props.status}`} />
             <BareHeader name={name} />
-            <main className="flex flex-1 items-center px-4 pb-16 sm:justify-center sm:px-6">
+            <main className="flex flex-1 items-center justify-center px-4 pb-16 sm:px-6">
                 <ErrorView {...props} />
             </main>
         </div>

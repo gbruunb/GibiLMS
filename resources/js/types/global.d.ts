@@ -14,6 +14,7 @@ declare module '@inertiajs/core' {
             auth: Auth;
             currentInstitution: InstitutionSummary | null;
             memberships: Membership[];
+            lastInstitutionId: number | null;
             locale: 'th' | 'en';
             unreadNotifications: number;
             translations: Record<string, string>;

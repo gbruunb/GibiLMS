@@ -11,11 +11,12 @@ function Toaster({ ...props }: ToasterProps) {
         <Sonner
             theme={appearance}
             className="toaster group"
-            position="bottom-right"
+            // Top right, just under the 64px top bar (UAT-UX-02).
+            position="top-right"
             visibleToasts={4}
             gap={10}
-            offset={16}
-            mobileOffset={12}
+            offset={{ top: 76, right: 16 }}
+            mobileOffset={{ top: 72, right: 12, left: 12 }}
             style={
                 {
                     '--normal-bg': 'var(--popover)',

@@ -1,6 +1,8 @@
 import { Head, Link } from '@inertiajs/react';
 import { ArrowLeft, Check, X } from 'lucide-react';
+import { ChoiceMark } from '@/components/lms/choice-mark';
 import { PageBody, PageHeader } from '@/components/page-header';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { formatDateTime } from '@/lib/datetime';
 import { formatPoints } from '@/lib/format';
@@ -14,7 +16,7 @@ type Question = {
     prompt: string;
     points: string;
     options: { id: number; label: string; isCorrect?: boolean }[];
-    acceptedAnswers: string[] | null;
+    acceptedAnswers?: string[];
 };
 type Props = {
     attempt: { id: number; number: number; submittedAt: string | null };
@@ -48,13 +50,24 @@ export default function QuizReview({
             <PageBody>
                 <PageHeader
                     title={quiz.title}
-                    description={`${t('Attempt :n', { n: attempt.number })}${attempt.submittedAt ? ` · ${formatDateTime(attempt.submittedAt)}` : ''}`}
+                    eyebrow={
+                        <>
+                            <Badge variant="neutral" size="sm">
+                                {t('Attempt :n', { n: attempt.number })}
+                            </Badge>
+                            {attempt.submittedAt && (
+                                <span className="tabular">
+                                    {formatDateTime(attempt.submittedAt)}
+                                </span>
+                            )}
+                        </>
+                    }
                     back={{
                         href: path(`publications/${quiz.publicationId}/quiz`),
                         label: t('Quiz overview'),
                     }}
                 />
-                <p className="rounded-lg bg-muted p-4 text-sm">
+                <p className="rounded-xl border border-dashed bg-card p-6 text-center text-sm text-muted-foreground">
                     {released && total !== null
                         ? t('Score: :points / :max', {
                               points: formatPoints(total),
@@ -75,7 +88,7 @@ export default function QuizReview({
                         return (
                             <li
                                 key={q.id}
-                                className="rounded-lg border bg-card p-5"
+                                className="rounded-xl border bg-card p-5 shadow-xs"
                             >
                                 <div className="flex justify-between gap-4">
                                     <p className="font-medium">
@@ -103,25 +116,34 @@ export default function QuizReview({
                                                         'font-medium',
                                                 )}
                                             >
+                                                <ChoiceMark
+                                                    multiple={
+                                                        q.type ===
+                                                        'multiple_choice'
+                                                    }
+                                                    selected={chosen.includes(
+                                                        o.id,
+                                                    )}
+                                                />
+                                                {o.label}
                                                 {revealed && o.isCorrect ? (
                                                     <Check
                                                         aria-label={t(
                                                             'Correct answer',
                                                         )}
-                                                        className="size-4 text-status-graded"
-                                                    />
-                                                ) : revealed &&
-                                                  chosen.includes(o.id) ? (
-                                                    <X
-                                                        aria-label={t(
-                                                            'Incorrect',
-                                                        )}
-                                                        className="size-4 text-status-missing"
+                                                        className="size-4 shrink-0 text-status-graded"
                                                     />
                                                 ) : (
-                                                    <span className="size-4" />
+                                                    revealed &&
+                                                    chosen.includes(o.id) && (
+                                                        <X
+                                                            aria-label={t(
+                                                                'Incorrect',
+                                                            )}
+                                                            className="size-4 shrink-0 text-status-missing"
+                                                        />
+                                                    )
                                                 )}
-                                                {o.label}
                                                 {chosen.includes(o.id) && (
                                                     <span className="text-muted-foreground">
                                                         ({t('your answer')})

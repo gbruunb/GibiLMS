@@ -1,12 +1,14 @@
 import { FileText, Paperclip, X } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { FileName } from '@/components/lms/file-name';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { formatFileSize } from '@/lib/datetime';
 import { useT } from '@/lib/i18n';
+import { cn } from '@/lib/utils';
 import { useInstitutionPath } from '@/lib/institution';
 import { notify } from '@/lib/notify';
-import { uploadFile } from '@/lib/upload';
+import { fingerprint, uploadErrorMessage, uploadFile } from '@/lib/upload';
 import type { UploadedFile } from '@/lib/upload';
 
 type Item =
@@ -30,6 +32,9 @@ type Item =
           size: number;
           status: 'failed';
           error: string;
+          // Where it stopped, and which file it was, to resume in the same row.
+          progress: number;
+          fingerprint: string;
       };
 
 /**
@@ -37,18 +42,24 @@ type Item =
  * parent only receives files that finished, so it cannot submit half-uploaded
  * work (SUB-6).
  */
+/** Files not ready to save yet: a form must wait for them, not drop them. */
+export type UploadPending = { uploading: number; failed: number };
+
 export function FileUploader({
     value,
     onChange,
+    onPendingChange,
     disabled,
 }: {
     value: UploadedFile[];
     onChange: (files: UploadedFile[]) => void;
+    onPendingChange?: (pending: UploadPending) => void;
     disabled?: boolean;
 }) {
     const t = useT();
     const path = useInstitutionPath();
     const input = useRef<HTMLInputElement>(null);
+    const [dragging, setDragging] = useState(false);
     const [items, setItems] = useState<Item[]>(() =>
         value.map((file) => ({
             key: `f${file.id}`,
@@ -58,6 +69,18 @@ export function FileUploader({
             file,
         })),
     );
+
+    const uploading = items.filter((i) => i.status === 'uploading').length;
+    const failed = items.filter((i) => i.status === 'failed').length;
+    const report = useRef(onPendingChange);
+
+    useEffect(() => {
+        report.current = onPendingChange;
+    });
+
+    useEffect(() => {
+        report.current?.({ uploading, failed });
+    }, [uploading, failed]);
 
     const publish = (next: Item[]) => {
         setItems(next);
@@ -70,18 +93,27 @@ export function FileUploader({
         }
 
         for (const file of Array.from(files)) {
+            const print = fingerprint(file);
             const key = `${file.name}-${file.size}-${Date.now()}`;
 
-            setItems((prev) => [
-                ...prev,
-                {
+            // The same file chosen after a failure continues in its own row,
+            // from where it stopped (the server keeps the stored parts).
+            setItems((prev) => {
+                const failed = prev.find(
+                    (i) => i.status === 'failed' && i.fingerprint === print,
+                );
+                const next: Item = {
                     key,
                     name: file.name,
                     size: file.size,
                     status: 'uploading',
-                    progress: 0,
-                },
-            ]);
+                    progress: failed?.status === 'failed' ? failed.progress : 0,
+                };
+
+                return failed
+                    ? prev.map((i) => (i === failed ? next : i))
+                    : [...prev, next];
+            });
 
             uploadFile(path(''), file, (progress) =>
                 setItems((prev) =>
@@ -115,6 +147,7 @@ export function FileUploader({
                     }),
                 )
                 .catch((error: Error) => {
+                    const message = uploadErrorMessage(error, t);
                     setItems((prev) =>
                         prev.map((i): Item =>
                             i.key === key
@@ -123,13 +156,18 @@ export function FileUploader({
                                       name: i.name,
                                       size: i.size,
                                       status: 'failed',
-                                      error: error.message,
+                                      error: message,
+                                      progress:
+                                          i.status === 'uploading'
+                                              ? i.progress
+                                              : 0,
+                                      fingerprint: print,
                                   }
                                 : i,
                         ),
                     );
                     notify.error(t('Upload failed'), {
-                        description: error.message,
+                        description: message,
                     });
                 });
         }
@@ -142,44 +180,62 @@ export function FileUploader({
     return (
         <div className="space-y-3">
             {items.length > 0 && (
-                <ul className="divide-y rounded-lg border">
+                <ul className="grid grid-cols-1 gap-2">
                     {items.map((item) => (
                         <li
                             key={item.key}
-                            className="flex items-center gap-3 px-3 py-2.5"
+                            className={cn(
+                                'flex min-w-0 items-center gap-3 rounded-lg border bg-card p-2 pr-2.5',
+                                item.status === 'failed' &&
+                                    'border-destructive/40 bg-destructive-soft',
+                            )}
                         >
-                            <FileText
-                                aria-hidden="true"
-                                className="size-4 shrink-0 text-muted-foreground"
-                            />
+                            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-muted-foreground">
+                                <FileText
+                                    aria-hidden="true"
+                                    className="size-4"
+                                />
+                            </span>
                             <div className="min-w-0 flex-1">
-                                <p className="truncate text-sm">{item.name}</p>
-                                {item.status === 'uploading' && (
-                                    <Progress
-                                        value={Math.round(item.progress * 100)}
-                                        className="mt-1.5 h-1.5"
-                                        aria-label={t('Uploaded :percent%', {
-                                            percent: Math.round(
+                                <FileName
+                                    name={item.name}
+                                    className="text-sm font-medium"
+                                />
+                                {item.status === 'uploading' ? (
+                                    <div className="mt-1 flex items-center gap-2">
+                                        <Progress
+                                            value={Math.round(
                                                 item.progress * 100,
-                                            ),
-                                        })}
-                                    />
-                                )}
-                                {item.status === 'failed' && (
-                                    <p className="text-sm text-status-missing">
+                                            )}
+                                            className="h-1.5 flex-1"
+                                            aria-label={t(
+                                                'Uploaded :percent%',
+                                                {
+                                                    percent: Math.round(
+                                                        item.progress * 100,
+                                                    ),
+                                                },
+                                            )}
+                                        />
+                                        <span className="tabular text-xs text-muted-foreground">
+                                            {Math.round(item.progress * 100)}%
+                                        </span>
+                                    </div>
+                                ) : item.status === 'failed' ? (
+                                    <p className="text-xs text-destructive-foreground">
                                         {item.error}
+                                    </p>
+                                ) : (
+                                    <p className="tabular text-xs text-muted-foreground">
+                                        {formatFileSize(item.size)}
                                     </p>
                                 )}
                             </div>
-                            <span className="tabular shrink-0 text-sm text-muted-foreground">
-                                {formatFileSize(item.size)}
-                            </span>
                             {item.status !== 'uploading' && !disabled && (
                                 <Button
                                     type="button"
                                     variant="ghost"
-                                    size="icon"
-                                    className="size-7"
+                                    size="icon-sm"
                                     aria-label={t('Remove :name', {
                                         name: item.name,
                                     })}
@@ -207,20 +263,38 @@ export function FileUploader({
                 onChange={(e) => start(e.target.files)}
                 disabled={disabled}
             />
-            <Button
+            {/* Drop zone: drag files here or press it to choose. */}
+            <button
                 type="button"
-                variant="outline"
                 disabled={disabled}
                 onClick={() => input.current?.click()}
-            >
-                <Paperclip aria-hidden="true" />
-                {t('Attach files')}
-            </Button>
-            <p className="text-sm text-muted-foreground">
-                {t(
-                    'Up to 100 MB per file. If the connection drops, choose the same file again to continue.',
+                onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragging(true);
+                }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={(e) => {
+                    e.preventDefault();
+                    setDragging(false);
+                    start(e.dataTransfer.files);
+                }}
+                className={cn(
+                    'flex w-full flex-col items-center gap-1.5 rounded-xl border-2 border-dashed border-border-strong bg-surface px-4 py-5 text-center transition-colors hover:border-primary/60 hover:bg-primary-soft/60 focus-visible:ring-[3px] focus-visible:ring-ring/40 focus-visible:outline-none active:scale-[0.99] disabled:pointer-events-none disabled:opacity-50',
+                    dragging && 'border-primary bg-primary-soft',
                 )}
-            </p>
+            >
+                <span className="flex size-10 items-center justify-center rounded-lg bg-card text-primary shadow-xs">
+                    <Paperclip aria-hidden="true" className="size-5" />
+                </span>
+                <span className="text-sm font-semibold">
+                    {t('Attach files')}
+                </span>
+                <span className="text-xs text-muted-foreground">
+                    {t(
+                        'Up to 100 MB per file. If the connection drops, choose the same file again to continue.',
+                    )}
+                </span>
+            </button>
         </div>
     );
 }

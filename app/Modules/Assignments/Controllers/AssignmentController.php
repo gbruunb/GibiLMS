@@ -12,6 +12,7 @@ use App\Modules\Courses\Models\Course;
 use App\Modules\Courses\Models\CourseModule;
 use App\Modules\Grading\Models\GradeCategory;
 use App\Modules\Integrations\Models\Attachment;
+use App\Modules\Integrations\Models\File;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -38,7 +39,7 @@ final class AssignmentController extends Controller
 
         $assignment = DB::transaction(function () use ($course, $data, $request, $save, $publish) {
             $assignment = $save->handle($course, $data, $request->user());
-            $this->syncMaterials($assignment, $data['material_file_ids'] ?? [], $data['drive_materials'] ?? []);
+            $this->syncMaterials($assignment, $data['material_file_ids'] ?? []);
             $publish->handle($assignment, $data['targets'] ?? []);
 
             return $assignment;
@@ -61,9 +62,16 @@ final class AssignmentController extends Controller
         $this->authorize('manage', $assignment);
         $data = $this->validated($request, $assignment->course);
 
+        // The rubric decides the points; the form cannot set another total.
+        $rubricTotal = $assignment->rubric?->criteria()->exists() ? $assignment->rubric->criteria()->sum('points') : null;
+
+        if ($rubricTotal !== null) {
+            $data['max_points'] = $rubricTotal;
+        }
+
         DB::transaction(function () use ($assignment, $data, $request, $save, $publish) {
             $save->handle($assignment->course, $data, $request->user(), $assignment);
-            $this->syncMaterials($assignment, $data['material_file_ids'] ?? [], $data['drive_materials'] ?? []);
+            $this->syncMaterials($assignment, $data['material_file_ids'] ?? []);
             $publish->handle($assignment, $data['targets'] ?? []);
         });
 
@@ -76,6 +84,8 @@ final class AssignmentController extends Controller
     {
         $this->authorize('manage', $assignmentSection->assignment);
         $revert->handle($assignmentSection);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Moved back to draft.')]);
 
         return back();
     }
@@ -101,27 +111,30 @@ final class AssignmentController extends Controller
             'targets.*.draft' => ['boolean'],
             'material_file_ids' => ['array'],
             'material_file_ids.*' => ['integer'],
-            'drive_materials' => ['array'],
-            'drive_materials.*.file_id' => ['required', 'integer'],
-            'drive_materials.*.mode' => ['required', 'in:view,copy'],
         ]);
     }
 
     /**
      * @param  list<int>  $fileIds
-     * @param  list<array{file_id: int, mode: string}>  $driveMaterials  Picker files: view only, or a copy per student.
      */
-    private function syncMaterials(Assignment $assignment, array $fileIds, array $driveMaterials = []): void
+    private function syncMaterials(Assignment $assignment, array $fileIds): void
     {
+        // Only the editor's own uploads, or files the assignment already had:
+        // another person's upload cannot be attached by guessing its id.
+        $kept = $assignment->attachments()->where('kind', 'file')->pluck('file_id')->all();
+        $allowed = File::query()
+            ->whereIn('id', $fileIds)
+            ->where(fn ($q) => $q->where('uploader_id', auth()->id())->orWhereIn('id', $kept))
+            ->pluck('id')
+            ->all();
+
         $assignment->attachments()->delete();
         $position = 0;
 
         foreach ($fileIds as $fileId) {
-            $assignment->attachments()->create(['kind' => 'file', 'file_id' => $fileId, 'position' => $position++]);
-        }
-
-        foreach ($driveMaterials as $material) {
-            $assignment->attachments()->create(['kind' => 'drive', 'file_id' => $material['file_id'], 'drive_mode' => $material['mode'], 'position' => $position++]);
+            if (in_array((int) $fileId, $allowed, true)) {
+                $assignment->attachments()->create(['kind' => 'file', 'file_id' => $fileId, 'position' => $position++]);
+            }
         }
     }
 
@@ -141,9 +154,6 @@ final class AssignmentController extends Controller
                 'maxPoints' => $assignment->max_points,
                 'moduleId' => $assignment->module_id,
                 'categoryId' => $assignment->category_id,
-                'driveMaterials' => $assignment->attachments()->with('file')->where('kind', 'drive')->get()->filter(fn (Attachment $a) => $a->file !== null)->map(fn (Attachment $a) => [
-                    'id' => $a->file?->id, 'name' => $a->file?->original_name, 'size' => 0, 'mode' => $a->drive_mode,
-                ])->values(),
                 'materials' => $assignment->attachments()->with('file')->where('kind', 'file')->get()->filter(fn (Attachment $a) => $a->file !== null)->map(fn (Attachment $a) => [
                     'id' => $a->file?->id, 'name' => $a->file?->original_name, 'size' => $a->file?->size,
                 ])->values(),
@@ -159,6 +169,8 @@ final class AssignmentController extends Controller
                     'publishAt' => $p->publish_at?->toIso8601String(),
                     'dueAt' => $p->due_at?->toIso8601String(),
                     'closesAt' => $p->closes_at?->toIso8601String(),
+                    // Back to draft is not offered once someone has submitted (CNT-4).
+                    'hasSubmissions' => $p->hasStudentWork(),
                 ] : null,
             ])->values(),
             'modules' => $course->modules()->get()->map(fn (CourseModule $m) => ['id' => $m->id, 'title' => $m->title])->values(),

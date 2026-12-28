@@ -1,13 +1,15 @@
-import { Head, router, useForm } from '@inertiajs/react';
+import { Head, router, useForm, useRemember } from '@inertiajs/react';
 import { Check, Copy, FileUp, RefreshCw, Send, UserMinus } from 'lucide-react';
 import { useRef } from 'react';
-import InputError from '@/components/input-error';
 import { PageBody, PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { RevokeInvitation } from '@/components/revoke-invitation';
+import { Field } from '@/components/ui-kit/field';
+import { SortableHead } from '@/components/ui-kit/sortable-head';
+import { TableSearch } from '@/components/ui-kit/table-search';
 import {
     Select,
     SelectContent,
@@ -25,8 +27,11 @@ import {
     TableRow,
 } from '@/components/ui/table';
 import { useClipboard } from '@/hooks/use-clipboard';
+import { notify } from '@/lib/notify';
+import { ask } from '@/lib/ask';
 import { useT } from '@/lib/i18n';
 import { useInstitutionPath } from '@/lib/institution';
+import { matchesSearch, useTableSort } from '@/lib/table-sort';
 import type { EnrollmentRole } from '@/types';
 
 type Member = {
@@ -45,10 +50,17 @@ type Props = {
     };
     join: { code: string; enabled: boolean; url: string; qr: string } | null;
     members: Member[];
-    invitations: { id: number; email: string; role: string }[];
+    invitations: {
+        id: number;
+        email: string;
+        name: string | null;
+        studentCode: string | null;
+        role: string;
+    }[];
     importResult: {
         enrolled: number;
         invited: number;
+        waiting: number;
         errors: { row: number; reason: string }[];
     } | null;
     can: { manage: boolean };
@@ -71,6 +83,28 @@ export default function SectionMembers({
         ta: t('Teaching assistant'),
         student: t('Student'),
     };
+    const [query, setQuery] = useRemember('', `members-${section.id}-q`);
+    const roleOrder: Record<string, number> = {
+        instructor: 0,
+        ta: 1,
+        student: 2,
+    };
+    const {
+        sorted: shownMembers,
+        sort,
+        toggle,
+    } = useTableSort(
+        members.filter((m) =>
+            matchesSearch(query, m.name, m.email, m.studentCode),
+        ),
+        {
+            name: (m) => m.name,
+            code: (m) => m.studentCode,
+            role: (m) => roleOrder[m.role] ?? 3,
+        },
+        { key: 'role', dir: 'asc' },
+        `members-${section.id}-sort`,
+    );
     const taPermissions = [
         ['manage_content', t('Edit assignments and quizzes')],
         ['release_grades', t('Release grades')],
@@ -83,7 +117,19 @@ export default function SectionMembers({
             <PageBody>
                 <PageHeader
                     title={t('Members')}
-                    description={`${section.course.code} ${section.course.title} · ${section.name}`}
+                    eyebrow={
+                        <>
+                            <Badge className="tabular">
+                                {section.course.code}
+                            </Badge>
+                            <span className="truncate">
+                                {section.course.title}
+                            </span>
+                            <Badge variant="neutral" size="sm">
+                                {section.name}
+                            </Badge>
+                        </>
+                    }
                     back={{
                         href: path(`sections/${section.id}`),
                         label: section.name,
@@ -93,26 +139,55 @@ export default function SectionMembers({
                 {join && <JoinCard base={base} join={join} />}
 
                 {can.manage && (
-                    <div className="grid gap-8 md:grid-cols-2">
+                    <div className="grid gap-4 md:grid-cols-2">
                         <InviteForm base={base} />
                         <ImportForm base={base} result={importResult} />
                     </div>
                 )}
 
                 <section aria-labelledby="roster-title" className="space-y-3">
-                    <h2 id="roster-title" className="text-lg font-semibold">
-                        {t('Roster')}{' '}
-                        <span className="tabular text-muted-foreground">
-                            {members.length}
-                        </span>
-                    </h2>
-                    <div className="overflow-x-auto rounded-lg border bg-card">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <h2
+                            id="roster-title"
+                            className="flex items-center gap-2 text-lg font-semibold"
+                        >
+                            {t('Roster')}
+                            <Badge variant="neutral" className="tabular">
+                                {members.length}
+                            </Badge>
+                        </h2>
+                        <TableSearch
+                            value={query}
+                            onChange={setQuery}
+                            label={t('Search members')}
+                            placeholder={t('Name, email or student code')}
+                        />
+                    </div>
+                    <div className="overflow-hidden rounded-xl border bg-card shadow-xs">
                         <Table>
                             <TableHeader>
                                 <TableRow>
-                                    <TableHead>{t('Name')}</TableHead>
-                                    <TableHead>{t('Student code')}</TableHead>
-                                    <TableHead>{t('Role')}</TableHead>
+                                    <SortableHead
+                                        sortKey="name"
+                                        sort={sort}
+                                        onSort={toggle}
+                                    >
+                                        {t('Name')}
+                                    </SortableHead>
+                                    <SortableHead
+                                        sortKey="code"
+                                        sort={sort}
+                                        onSort={toggle}
+                                    >
+                                        {t('Student code')}
+                                    </SortableHead>
+                                    <SortableHead
+                                        sortKey="role"
+                                        sort={sort}
+                                        onSort={toggle}
+                                    >
+                                        {t('Role')}
+                                    </SortableHead>
                                     {can.manage && (
                                         <TableHead>
                                             <span className="sr-only">
@@ -123,7 +198,19 @@ export default function SectionMembers({
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
-                                {members.map((m) => (
+                                {shownMembers.length === 0 && (
+                                    <TableRow>
+                                        <TableCell
+                                            colSpan={can.manage ? 4 : 3}
+                                            className="py-10 text-center text-muted-foreground"
+                                        >
+                                            {t('No member matches ":query".', {
+                                                query: query.trim(),
+                                            })}
+                                        </TableCell>
+                                    </TableRow>
+                                )}
+                                {shownMembers.map((m) => (
                                     <TableRow key={m.id}>
                                         <TableCell>
                                             <p className="font-medium">
@@ -201,21 +288,29 @@ export default function SectionMembers({
                                             <TableCell className="text-right">
                                                 <Button
                                                     variant="ghost"
+                                                    className="hover:bg-destructive-soft"
                                                     size="icon"
                                                     aria-label={t(
                                                         'Remove :name',
                                                         { name: m.name },
                                                     )}
-                                                    onClick={() => {
+                                                    onClick={async () => {
                                                         if (
-                                                            window.confirm(
-                                                                t(
+                                                            await ask({
+                                                                message: t(
                                                                     'Remove :name from this section? Their submitted work is kept.',
                                                                     {
                                                                         name: m.name,
                                                                     },
                                                                 ),
-                                                            )
+                                                                confirmLabel: t(
+                                                                    'Remove :name',
+                                                                    {
+                                                                        name: m.name,
+                                                                    },
+                                                                ),
+                                                                destructive: true,
+                                                            })
                                                         ) {
                                                             router.delete(
                                                                 `${base}/members/${m.id}`,
@@ -228,7 +323,7 @@ export default function SectionMembers({
                                                 >
                                                     <UserMinus
                                                         aria-hidden="true"
-                                                        className="size-4"
+                                                        className="size-4 text-destructive"
                                                     />
                                                 </Button>
                                             </TableCell>
@@ -243,16 +338,34 @@ export default function SectionMembers({
                             <h3 className="font-medium">
                                 {t('Waiting for acceptance')}
                             </h3>
-                            <ul className="divide-y rounded-lg border text-sm">
+                            <ul className="divide-y overflow-hidden rounded-xl border bg-card text-sm shadow-xs">
                                 {invitations.map((i) => (
                                     <li
                                         key={i.id}
-                                        className="flex items-center justify-between px-4 py-2.5"
+                                        className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5"
                                     >
-                                        <span>{i.email}</span>
+                                        <div className="min-w-0 basis-full wrap-anywhere sm:flex-1 sm:basis-0">
+                                            <p>{i.name ?? i.email}</p>
+                                            {(i.name || i.studentCode) && (
+                                                <p className="flex flex-wrap gap-x-3 text-muted-foreground">
+                                                    {i.name && (
+                                                        <span>{i.email}</span>
+                                                    )}
+                                                    {i.studentCode && (
+                                                        <span className="tabular">
+                                                            {i.studentCode}
+                                                        </span>
+                                                    )}
+                                                </p>
+                                            )}
+                                        </div>
                                         <Badge variant="outline">
                                             {roles[i.role]}
                                         </Badge>
+                                        <RevokeInvitation
+                                            url={`${base}/invitations/${i.id}`}
+                                            email={i.email}
+                                        />
                                     </li>
                                 ))}
                             </ul>
@@ -277,10 +390,10 @@ function JoinCard({
     return (
         <section
             aria-labelledby="join-title"
-            className="flex flex-col gap-6 rounded-lg border bg-card p-5 sm:flex-row"
+            className="flex flex-col gap-6 rounded-xl border bg-card p-5 shadow-xs sm:flex-row"
         >
             <div
-                className="size-40 shrink-0 rounded-md bg-white p-2 [&_svg]:size-full"
+                className="size-40 shrink-0 rounded-xl border bg-white p-2.5 [&_svg]:size-full"
                 role="img"
                 aria-label={t('QR code to join')}
                 // Server-generated QR code SVG for the join link (CLS-1).
@@ -291,10 +404,10 @@ function JoinCard({
                     <h2 id="join-title" className="font-semibold">
                         {t('Join code')}
                     </h2>
-                    <p className="tabular mt-1 text-3xl font-semibold tracking-widest">
+                    <p className="tabular mt-2 inline-block rounded-lg bg-surface px-3 py-1.5 text-3xl font-semibold tracking-[0.25em]">
                         {join.code}
                     </p>
-                    <p className="text-sm text-muted-foreground">
+                    <p className="mt-2 text-sm text-muted-foreground">
                         {t('Codes give the student role only.')}
                     </p>
                 </div>
@@ -302,7 +415,10 @@ function JoinCard({
                     <Button
                         variant="outline"
                         size="sm"
-                        onClick={() => void copy(join.url)}
+                        onClick={() => {
+                            void copy(join.url);
+                            notify.success(t('Invite link copied'));
+                        }}
                     >
                         {copied === join.url ? (
                             <Check aria-hidden="true" />
@@ -316,13 +432,14 @@ function JoinCard({
                     <Button
                         variant="outline"
                         size="sm"
-                        onClick={() => {
+                        onClick={async () => {
                             if (
-                                window.confirm(
-                                    t(
+                                await ask({
+                                    message: t(
                                         'Create a new code? The current code stops working at once.',
                                     ),
-                                )
+                                    confirmLabel: t('New code'),
+                                })
                             ) {
                                 router.post(
                                     `${base}/join-code`,
@@ -362,7 +479,7 @@ function InviteForm({ base }: { base: string }) {
 
     return (
         <form
-            className="space-y-3"
+            className="space-y-4 rounded-xl border bg-card p-5 shadow-xs"
             onSubmit={(e) => {
                 e.preventDefault();
                 form.post(`${base}/invitations`, {
@@ -371,9 +488,18 @@ function InviteForm({ base }: { base: string }) {
                 });
             }}
         >
-            <h2 className="text-lg font-semibold">{t('Invite by email')}</h2>
-            <div className="grid gap-2">
-                <Label htmlFor="invite-email">{t('Email')}</Label>
+            <h2 className="flex items-center gap-2 font-semibold">
+                <Send
+                    aria-hidden="true"
+                    className="size-4 text-muted-foreground"
+                />
+                {t('Invite by email')}
+            </h2>
+            <Field
+                label={t('Email')}
+                htmlFor="invite-email"
+                error={form.errors.email}
+            >
                 <Input
                     id="invite-email"
                     type="email"
@@ -381,10 +507,8 @@ function InviteForm({ base }: { base: string }) {
                     onChange={(e) => form.setData('email', e.target.value)}
                     required
                 />
-                <InputError message={form.errors.email} />
-            </div>
-            <div className="grid gap-2">
-                <Label htmlFor="invite-role">{t('Role')}</Label>
+            </Field>
+            <Field label={t('Role')} htmlFor="invite-role">
                 <Select
                     value={form.data.role}
                     onValueChange={(v) => form.setData('role', v)}
@@ -402,7 +526,7 @@ function InviteForm({ base }: { base: string }) {
                         </SelectItem>
                     </SelectContent>
                 </Select>
-            </div>
+            </Field>
             <Button type="submit" disabled={form.processing}>
                 <Send aria-hidden="true" />
                 {t('Send invitation')}
@@ -424,7 +548,7 @@ function ImportForm({
 
     return (
         <form
-            className="space-y-3"
+            className="space-y-4 rounded-xl border bg-card p-5 shadow-xs"
             onSubmit={(e) => {
                 e.preventDefault();
                 form.post(`${base}/import`, {
@@ -437,14 +561,19 @@ function ImportForm({
                 });
             }}
         >
-            <h2 className="text-lg font-semibold">{t('Import from CSV')}</h2>
+            <h2 className="flex items-center gap-2 font-semibold">
+                <FileUp
+                    aria-hidden="true"
+                    className="size-4 text-muted-foreground"
+                />
+                {t('Import from CSV')}
+            </h2>
             <p className="text-sm text-muted-foreground">
                 {t(
-                    'Columns: email, first_name, last_name, student_code. Existing accounts join at once; new emails get an invitation.',
+                    'Columns: email, first_name, last_name, student_code. Accounts with a verified email join at once; everyone else gets an invitation.',
                 )}
             </p>
-            <div className="grid gap-2">
-                <Label htmlFor="csv">{t('CSV file')}</Label>
+            <Field label={t('CSV file')} htmlFor="csv" error={form.errors.file}>
                 <Input
                     ref={input}
                     id="csv"
@@ -454,8 +583,7 @@ function ImportForm({
                         form.setData('file', e.target.files?.[0] ?? null)
                     }
                 />
-                <InputError message={form.errors.file} />
-            </div>
+            </Field>
             <Button
                 type="submit"
                 variant="outline"
@@ -472,6 +600,13 @@ function ImportForm({
                             invited: result.invited,
                         })}
                     </p>
+                    {result.waiting > 0 && (
+                        <p className="mt-1 text-muted-foreground">
+                            {t(':count already had an invitation', {
+                                count: result.waiting,
+                            })}
+                        </p>
+                    )}
                     {result.errors.length > 0 && (
                         <>
                             <p className="mt-2 font-medium text-status-missing">

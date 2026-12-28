@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Models\User;
+use App\Modules\Courses\Actions\NotifyInvitations;
 use App\Modules\Institutions\Models\Institution;
 use App\Support\Localization\Translations;
 use App\Support\Tenancy\Tenancy;
@@ -44,8 +45,24 @@ class HandleInertiaRequests extends Middleware
             // Resolved lazily: the institution is only known after ResolveInstitution ran.
             'currentInstitution' => fn () => self::institutionData(Tenancy::current()->get()),
             'memberships' => fn () => $user ? self::memberships($user) : [],
+            'lastInstitutionId' => fn () => $request->hasSession() ? $request->session()->get('last_institution_id') : null,
             'locale' => $locale,
-            'unreadNotifications' => fn () => $user?->unreadNotifications()->count() ?? 0,
+            'unreadNotifications' => function () use ($request, $user) {
+                if ($user === null) {
+                    return 0;
+                }
+
+                // Invitations sent while someone was already signed in (or
+                // remembered) reach the bell too, checked at most every 5 minutes.
+                $checked = $request->hasSession() ? (int) $request->session()->get('invitations_checked_at', 0) : PHP_INT_MAX;
+
+                if ($checked < now()->subMinutes(5)->getTimestamp()) {
+                    app(NotifyInvitations::class)->handle($user);
+                    $request->session()->put('invitations_checked_at', now()->getTimestamp());
+                }
+
+                return $user->unreadNotifications()->count();
+            },
             // Sent once per locale and cached by the browser across visits.
             'translations' => Inertia::once(fn () => Translations::for($locale))->as("translations-{$locale}"),
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
@@ -65,7 +82,6 @@ class HandleInertiaRequests extends Middleware
             'email' => $user->email,
             'email_verified_at' => $user->email_verified_at?->toIso8601String(),
             'google_email' => $user->googleAccount?->email,
-            'google_drive' => (bool) $user->googleAccount?->hasDrive(),
             'is_platform_admin' => $user->is_platform_admin,
             'locale' => $user->locale,
         ];

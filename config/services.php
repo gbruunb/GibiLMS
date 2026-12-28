@@ -15,9 +15,22 @@ return [
         'client_id' => env('GOOGLE_CLIENT_ID'),
         'client_secret' => env('GOOGLE_CLIENT_SECRET'),
         'redirect' => env('GOOGLE_REDIRECT_URI', '/auth/google/callback'),
-        // Google Picker: browser API key restricted to APP_URL, and the Cloud project number.
-        'picker_key' => env('GOOGLE_PICKER_API_KEY'),
-        'app_id' => env('GOOGLE_APP_ID'),
+    ],
+
+    // R2 usage from Cloudflare's GraphQL Analytics API (token: Account Analytics Read).
+    // Uploads and downloads stop at the free tier: we never pay for storage.
+    'cloudflare' => [
+        'account_id' => env('CLOUDFLARE_ACCOUNT_ID'),
+        'api_token' => env('CLOUDFLARE_API_TOKEN'),
+        'free' => [
+            // Decimal GB, the smaller reading of "10 GB".
+            'storage_bytes' => (int) env('R2_FREE_STORAGE_BYTES', 10_000_000_000),
+            'class_a' => (int) env('R2_FREE_CLASS_A', 1_000_000),
+            'class_b' => (int) env('R2_FREE_CLASS_B', 10_000_000),
+        ],
+        // Analytics lag a little behind real use: stop this many percent early.
+        'reserve_percent' => (float) env('R2_RESERVE_PERCENT', 5),
+        'cache_seconds' => (int) env('R2_USAGE_CACHE_SECONDS', 300),
     ],
 
     // MAIL-2: every FastUNB setting comes from the environment.

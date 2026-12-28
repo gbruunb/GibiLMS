@@ -7,6 +7,7 @@ use App\Modules\Courses\Actions\CreateInvitation;
 use App\Modules\Courses\Actions\ImportRosterCsv;
 use App\Modules\Courses\Actions\RegenerateJoinCode;
 use App\Modules\Courses\Actions\RemoveEnrollment;
+use App\Modules\Courses\Actions\RevokeInvitation;
 use App\Modules\Courses\Actions\SetJoinCodeEnabled;
 use App\Modules\Courses\Enums\EnrollmentRole;
 use App\Modules\Courses\Enums\TaPermission;
@@ -14,6 +15,7 @@ use App\Modules\Courses\Models\Enrollment;
 use App\Modules\Courses\Models\Invitation;
 use App\Modules\Courses\Models\Section;
 use App\Modules\Institutions\Models\InstitutionMember;
+use App\Support\Audit\AuditLogger;
 use BaconQrCode\Renderer\Image\SvgImageBackEnd;
 use BaconQrCode\Renderer\ImageRenderer;
 use BaconQrCode\Renderer\RendererStyle\RendererStyle;
@@ -65,7 +67,7 @@ final class SectionMemberController extends Controller
                 ->where('expires_at', '>', now())
                 ->latest()
                 ->get()
-                ->map(fn (Invitation $i) => ['id' => $i->id, 'email' => $i->email, 'role' => $i->role, 'expiresAt' => $i->expires_at->toIso8601String()])
+                ->map(fn (Invitation $i) => ['id' => $i->id, 'email' => $i->email, 'name' => $i->name, 'studentCode' => $i->student_code, 'role' => $i->role, 'expiresAt' => $i->expires_at->toIso8601String()])
                 ->values() : [],
             'importResult' => session('importResult'),
             'can' => ['manage' => $canManage],
@@ -82,6 +84,16 @@ final class SectionMemberController extends Controller
 
         $invite->handle($data['email'], $data['role'], $section, $request->user()->id);
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Invitation sent to :email.', ['email' => $data['email']])]);
+
+        return back();
+    }
+
+    public function revoke(Section $section, Invitation $invitation, RevokeInvitation $revoke): RedirectResponse
+    {
+        $this->authorize('manageMembers', $section);
+        abort_unless($invitation->section_id === $section->id, 404);
+        $revoke->handle($invitation);
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Invitation cancelled. Its link no longer works.')]);
 
         return back();
     }
@@ -110,6 +122,8 @@ final class SectionMemberController extends Controller
         $this->authorize('manageMembers', $section);
         $toggle->handle($section, $request->boolean('enabled'));
 
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Join code setting saved.')]);
+
         return back();
     }
 
@@ -124,6 +138,13 @@ final class SectionMemberController extends Controller
         ]);
 
         $enrollment->update(['permissions' => array_values($data['permissions'] ?? [])]);
+        app(AuditLogger::class)->record('ta_permissions_changed', $enrollment->user, [
+            'name' => $enrollment->user->name,
+            'section' => $section->name,
+            'permissions' => $enrollment->permissions,
+        ]);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Permissions saved.')]);
 
         return back();
     }
@@ -135,6 +156,12 @@ final class SectionMemberController extends Controller
         abort_if($enrollment->user_id === $request->user()->id, 422, __('You cannot remove yourself.'));
 
         $remove->handle($enrollment);
+        app(AuditLogger::class)->record('member_removed', $enrollment->user, [
+            'name' => $enrollment->user->name,
+            'section' => $section->name,
+        ]);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Removed from the section. Submitted work is kept.')]);
 
         return back();
     }

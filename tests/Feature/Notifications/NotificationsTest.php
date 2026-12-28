@@ -27,6 +27,15 @@ function publishNew(Classroom $class, array $dates = []): void
     });
 }
 
+test('every assignment email carries due_at, even without a due date, so FastUNB never rejects it', function () {
+    $class = Classroom::make();
+    publishNew($class);
+
+    $mail = emails('assignment_new');
+    expect($mail)->toHaveCount(1)
+        ->and($mail[0]->variables['due_at'])->toBe(__('No due date'));
+});
+
 test('publishing notifies students in the app and by email with a direct link (NTF-1)', function () {
     $class = Classroom::make();
     publishNew($class, ['due_at' => now()->addDays(2)->toIso8601String()]);
@@ -45,13 +54,20 @@ test('publishing notifies students in the app and by email with a direct link (N
     expect($class->instructor->notifications()->count())->toBe(0);
 });
 
-test('muting a course stops its emails but keeps the in-app record (NTF-3)', function () {
+test('muting a course stops its bell notifications and emails; unmuting brings them back (NTF-3)', function () {
     $class = Classroom::make();
     $this->actingAs($class->student)->patch($class->url("sections/{$class->section->id}/notifications"), ['muted' => true])->assertRedirect();
 
     publishNew($class);
 
     expect(emails('assignment_new'))->toHaveCount(0)
+        ->and($class->student->notifications()->count())->toBe(0);
+
+    $this->actingAs($class->student)->patch($class->url("sections/{$class->section->id}/notifications"), ['muted' => false]);
+
+    publishNew($class);
+
+    expect(emails('assignment_new'))->toHaveCount(1)
         ->and($class->student->notifications()->count())->toBe(1);
 });
 
@@ -126,7 +142,7 @@ test('staff announcements can be pinned; students only start discussions (ANN-1)
 test('push subscriptions are stored per user', function () {
     $class = Classroom::make();
 
-    $this->actingAs($class->student)->postJson('/push-subscriptions', ['endpoint' => 'https://push.example.com/abc', 'keys' => ['p256dh' => 'k', 'auth' => 'a']])->assertCreated();
+    $this->actingAs($class->student)->postJson('/push-subscriptions', ['endpoint' => 'https://fcm.googleapis.com/fcm/send/abc', 'keys' => ['p256dh' => 'k', 'auth' => 'a']])->assertCreated();
 
     expect(DB::table('push_subscriptions')->where('user_id', $class->student->id)->count())->toBe(1);
 });

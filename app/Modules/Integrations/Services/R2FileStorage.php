@@ -4,6 +4,8 @@ namespace App\Modules\Integrations\Services;
 
 use App\Modules\Integrations\Contracts\FileStorage;
 use App\Modules\Integrations\Data\UploadPart;
+use App\Modules\Integrations\Exceptions\StorageUnavailable;
+use Aws\Exception\AwsException;
 use Aws\S3\S3Client;
 
 /**
@@ -30,11 +32,11 @@ final class R2FileStorage implements FileStorage
 
     public function startUpload(string $key, string $mime): string
     {
-        return (string) $this->client->createMultipartUpload([
+        return $this->guard(fn () => (string) $this->client->createMultipartUpload([
             'Bucket' => $this->bucket,
             'Key' => $key,
             'ContentType' => $mime,
-        ])->get('UploadId');
+        ])->get('UploadId'));
     }
 
     public function partUrl(string $key, string $uploadId, int $partNumber): string
@@ -51,21 +53,23 @@ final class R2FileStorage implements FileStorage
 
     public function uploadedParts(string $key, string $uploadId): array
     {
-        $parts = $this->client->listParts(['Bucket' => $this->bucket, 'Key' => $key, 'UploadId' => $uploadId])->get('Parts') ?? [];
+        $parts = $this->guard(fn () => $this->client->listParts(['Bucket' => $this->bucket, 'Key' => $key, 'UploadId' => $uploadId])->get('Parts')) ?? [];
 
         return array_values(array_map(fn (array $p) => new UploadPart((int) $p['PartNumber'], trim((string) $p['ETag'], '"')), $parts));
     }
 
     public function completeUpload(string $key, string $uploadId, array $parts): int
     {
-        $this->client->completeMultipartUpload([
-            'Bucket' => $this->bucket,
-            'Key' => $key,
-            'UploadId' => $uploadId,
-            'MultipartUpload' => ['Parts' => array_map(fn (UploadPart $p) => ['PartNumber' => $p->number, 'ETag' => $p->etag], $parts)],
-        ]);
+        return $this->guard(function () use ($key, $uploadId, $parts) {
+            $this->client->completeMultipartUpload([
+                'Bucket' => $this->bucket,
+                'Key' => $key,
+                'UploadId' => $uploadId,
+                'MultipartUpload' => ['Parts' => array_map(fn (UploadPart $p) => ['PartNumber' => $p->number, 'ETag' => $p->etag], $parts)],
+            ]);
 
-        return (int) $this->client->headObject(['Bucket' => $this->bucket, 'Key' => $key])->get('ContentLength');
+            return (int) $this->client->headObject(['Bucket' => $this->bucket, 'Key' => $key])->get('ContentLength');
+        });
     }
 
     public function abortUpload(string $key, string $uploadId): void
@@ -84,13 +88,37 @@ final class R2FileStorage implements FileStorage
         return (string) $this->client->createPresignedRequest($command, "+{$minutes} minutes")->getUri();
     }
 
-    public function put(string $key, string $content, string $mime): void
-    {
-        $this->client->putObject(['Bucket' => $this->bucket, 'Key' => $key, 'Body' => $content, 'ContentType' => $mime]);
-    }
-
     public function delete(string $key): void
     {
         $this->client->deleteObject(['Bucket' => $this->bucket, 'Key' => $key]);
+    }
+
+    /**
+     * A full bucket, or storage that does not answer, becomes a message people
+     * can act on. Other errors (a wrong part, a missing upload) pass through.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $call
+     * @return T
+     */
+    private function guard(callable $call): mixed
+    {
+        try {
+            return $call();
+        } catch (AwsException $e) {
+            $status = $e->getStatusCode();
+            $code = (string) $e->getAwsErrorCode();
+
+            if ($status === 507 || in_array($code, ['QuotaExceeded', 'InsufficientStorage', 'StorageQuotaExceeded'], true)) {
+                throw StorageUnavailable::full($e);
+            }
+
+            if ($status === null || $status >= 500) {
+                throw StorageUnavailable::down($e);
+            }
+
+            throw $e;
+        }
     }
 }

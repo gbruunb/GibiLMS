@@ -5,15 +5,18 @@ namespace App\Modules\Courses\Controllers;
 use App\Http\Controllers\Controller;
 use App\Modules\Assignments\Enums\PublishStatus;
 use App\Modules\Assignments\Models\AssignmentSection;
+use App\Modules\Assignments\Models\Material;
 use App\Modules\Courses\Actions\CreateSection;
-use App\Modules\Courses\Models\Announcement;
 use App\Modules\Courses\Models\Course;
+use App\Modules\Courses\Models\CourseModule;
 use App\Modules\Courses\Models\Section;
+use App\Modules\Courses\Queries\StreamQuery;
 use App\Modules\Courses\Support\SectionRoles;
 use App\Modules\Notifications\Enums\NotificationChannel;
 use App\Modules\Notifications\Enums\NotificationMode;
 use App\Modules\Notifications\Support\NotificationPreferences;
 use App\Modules\Submissions\Models\Submission;
+use App\Support\Inertia\Deferred;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -27,6 +30,8 @@ final class SectionController extends Controller
         $data = $request->validate(['name' => ['required', 'string', 'max:100']]);
 
         $section = $create->handle($course, $data['name'], $request->user());
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Section added.')]);
 
         return redirect()->route('sections.members', ['section' => $section->id]);
     }
@@ -61,20 +66,7 @@ final class SectionController extends Controller
                 'course' => ['id' => $section->course->id, 'code' => $section->course->code, 'title' => $section->course->title],
                 'archived' => $section->archived_at !== null,
             ],
-            'announcements' => Inertia::defer(fn () => $section->announcements()
-                ->with('author')
-                ->orderByRaw('pinned_at is null, pinned_at desc')
-                ->latest()
-                ->limit(20)
-                ->get()
-                ->map(fn (Announcement $a) => [
-                    'id' => $a->id,
-                    'kind' => $a->kind,
-                    'body' => $a->body,
-                    'pinned' => $a->pinned_at !== null,
-                    'author' => $a->author?->name,
-                    'at' => $a->created_at->toIso8601String(),
-                ])->values()),
+            'stream' => Deferred::prop(fn () => app(StreamQuery::class)->forSection($section, $user, $request->integer('posts'))),
             'work' => $items->map(function (AssignmentSection $as) use ($mine) {
                 /** @var Submission|null $submission */
                 $submission = $mine->get($as->id);
@@ -84,6 +76,7 @@ final class SectionController extends Controller
                     'title' => $as->assignment->title,
                     'type' => $as->assignment->type->value,
                     'module' => $as->assignment->module?->title,
+                    'moduleId' => $as->assignment->module_id,
                     'status' => $as->status->value,
                     'dueAt' => $as->due_at?->toIso8601String(),
                     'state' => $submission?->state->value ?? 'not_submitted',
@@ -91,6 +84,20 @@ final class SectionController extends Controller
                     'missing' => $submission ? $submission->isMissing() : ($as->due_at?->isPast() ?? false),
                 ];
             })->values(),
+            // Units in the course's order, so work and materials group the same way.
+            'modules' => $section->course->modules()->get()->map(fn (CourseModule $m) => ['id' => $m->id, 'title' => $m->title])->values(),
+            'materials' => Material::query()->withCount('attachments')
+                ->where('course_id', $section->course_id)
+                ->when(! $staff, fn ($q) => $q->whereNotNull('published_at'))
+                ->orderBy('position')->orderBy('id')->get()
+                ->map(fn (Material $m) => [
+                    'id' => $m->id,
+                    'title' => $m->title,
+                    'moduleId' => $m->module_id,
+                    'published' => $m->isPublished(),
+                    'attachments' => $m->attachments_count,
+                    'updatedAt' => $m->updated_at->toIso8601String(),
+                ])->values(),
             'muted' => app(NotificationPreferences::class)->isMuted($user, $section->id),
             'can' => [
                 'staff' => $staff,
@@ -100,15 +107,21 @@ final class SectionController extends Controller
         ]);
     }
 
-    /** NTF-3: mute email and push for one course, from the course page. */
+    /** NTF-3: mute a course: no bell, email or push from it. Its work still shows in My work. */
     public function mute(Request $request, Section $section, NotificationPreferences $prefs): RedirectResponse
     {
         $this->authorize('view', $section);
-        $mode = $request->boolean('muted') ? NotificationMode::Off : NotificationMode::Instant;
 
-        foreach ([NotificationChannel::Email, NotificationChannel::Push] as $channel) {
-            $prefs->set($request->user(), $section->institution_id, $section->id, $channel, $mode);
+        if ($request->boolean('muted')) {
+            foreach (NotificationChannel::cases() as $channel) {
+                $prefs->set($request->user(), $section->institution_id, $section->id, $channel, NotificationMode::Off);
+            }
+        } else {
+            // Back to the person's own settings, which may be a digest or off.
+            $prefs->clearSection($request->user(), $section->id);
         }
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => $request->boolean('muted') ? __('This course is muted.') : __('Notifications for this course are on again.')]);
 
         return back();
     }

@@ -1,14 +1,14 @@
 import { ShowcaseSection } from '@/components/design-system/showcase-section';
 
 const SURFACES = [
-    ['background', 'bg-background'],
+    ['background (พื้นหน้า)', 'bg-background'],
+    ['surface (พื้นรอง)', 'bg-surface'],
     ['card', 'bg-card'],
-    ['muted', 'bg-muted'],
-    ['accent', 'bg-accent'],
+    ['secondary', 'bg-secondary'],
     ['primary', 'bg-primary'],
+    ['primary-soft', 'bg-primary-soft'],
     ['destructive', 'bg-destructive'],
-    ['border', 'bg-border'],
-    ['input (ขอบช่องกรอก)', 'bg-input'],
+    ['border-strong', 'bg-border-strong'],
 ] as const;
 
 const STATUS = [
@@ -27,13 +27,13 @@ export function ColorSection() {
         <ShowcaseSection
             id="colors"
             title="สี"
-            description="สีหลักเป็นเขียวอมฟ้าโทนเข้ม พื้นเป็นเทาอมฟ้าอ่อน สีสถานะใช้คู่กับไอคอนและข้อความเสมอ ทุกคู่ผ่าน contrast AA ทั้งโหมดสว่างและมืด"
+            description="สีหลักเป็นน้ำเงินเข้มหนึ่งสี พื้นเป็นเทาอมน้ำเงินอ่อน ไม่มี gradient สีสถานะใช้คู่กับไอคอนและข้อความเสมอ ทุกคู่ผ่าน contrast AA ทั้งโหมดสว่างและมืด"
         >
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 {SURFACES.map(([name, className]) => (
                     <div key={name}>
                         <div
-                            className={`h-14 rounded-md border ${className}`}
+                            className={`h-14 rounded-lg border ${className}`}
                         />
                         <p className="mt-1.5 text-sm">{name}</p>
                     </div>
@@ -58,14 +58,16 @@ export function TypeSection() {
         <ShowcaseSection
             id="type"
             title="ตัวอักษร"
-            description="IBM Plex Sans Thai Looped (แบบมีหัว) ทั้งระบบ ระยะบรรทัด 1.6 สำหรับเนื้อความ เพราะสระและวรรณยุกต์ไทยซ้อนเหนือและใต้บรรทัด"
+            description="Chakra Petch ทั้งระบบ (ไทยและอังกฤษ) ระยะบรรทัด 1.6 สำหรับเนื้อความ และห้ามใช้คลาสระยะบรรทัดแคบ (none, tight, snug) เพราะสระกับวรรณยุกต์ที่ซ้อนกัน เช่น มั่น จะถูกตัด"
         >
             <div className="space-y-4">
-                <p className="text-2xl font-semibold">
-                    หัวข้อหน้า 24 px ตัวหนา 600
+                <p className="text-3xl font-semibold">
+                    หัวข้อหน้า 30 px ตัวหนา 600 (สมชาย มั่นเพียร)
                 </p>
                 <p className="text-xl font-semibold">หัวข้อส่วน 20 px ตัวหนา 600</p>
-                <p className="text-base font-medium">หัวข้อย่อย 16 px ตัวหนา 500</p>
+                <p className="text-base font-semibold">
+                    หัวข้อย่อย 16 px ตัวหนา 600
+                </p>
                 <p className="max-w-prose text-base">
                     เนื้อความ 16 px นักศึกษาต้องรู้ว่ามีงานอะไรค้างได้จากหน้าแรก
                     โดยไม่ต้องเปิดทีละวิชา The quick brown fox jumps over the lazy

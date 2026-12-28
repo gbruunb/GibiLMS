@@ -4,16 +4,13 @@ namespace App\Providers;
 
 use App\Models\User;
 use App\Modules\Assignments\Events\AssignmentPublished;
+use App\Modules\Courses\Actions\NotifyInvitations;
 use App\Modules\Courses\Events\AnnouncementPosted;
 use App\Modules\Courses\Support\SectionRoles;
 use App\Modules\Grading\Events\GradesReleased;
 use App\Modules\Integrations\Contracts\EmailSender;
 use App\Modules\Integrations\Contracts\FileStorage;
-use App\Modules\Integrations\Contracts\GoogleDrive;
-use App\Modules\Integrations\Events\SnapshotFailed;
-use App\Modules\Integrations\Listeners\CreateDriveCopies;
 use App\Modules\Integrations\Services\FastUnbEmailSender;
-use App\Modules\Integrations\Services\GoogleDriveClient;
 use App\Modules\Integrations\Services\LocalFileStorage;
 use App\Modules\Integrations\Services\LogEmailSender;
 use App\Modules\Integrations\Services\R2FileStorage;
@@ -21,6 +18,8 @@ use App\Modules\Notifications\Listeners\SendLmsNotifications;
 use App\Modules\Submissions\Events\SubmissionStateChanged;
 use App\Support\Auth\LogoutOtherDevices;
 use App\Support\Tenancy\CurrentInstitution;
+use Illuminate\Auth\Events\Login;
+use Illuminate\Auth\Events\Verified;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\Http\Events\RequestHandled;
 use Illuminate\Support\Facades\Event;
@@ -58,8 +57,6 @@ class ModulesServiceProvider extends ServiceProvider
             ? new FastUnbEmailSender
             : new LogEmailSender);
 
-        $this->app->singleton(GoogleDrive::class, GoogleDriveClient::class);
-
         $this->app->singleton(FileStorage::class, fn () => config('services.file_storage') === 'r2'
             ? R2FileStorage::fromConfig()
             : new LocalFileStorage);
@@ -81,13 +78,19 @@ class ModulesServiceProvider extends ServiceProvider
             }
         });
 
+        // Invitations sent before someone had an account reach their bell
+        // once they verify their email or sign in.
+        Event::listen([Verified::class, Login::class], function (Verified|Login $event): void {
+            if ($event->user instanceof User) {
+                app(NotifyInvitations::class)->handle($event->user);
+            }
+        });
+
         // Domain events to notifications (backend-design section 8).
         Event::listen(AssignmentPublished::class, [SendLmsNotifications::class, 'published']);
         Event::listen(SubmissionStateChanged::class, [SendLmsNotifications::class, 'stateChanged']);
         Event::listen(GradesReleased::class, [SendLmsNotifications::class, 'released']);
         Event::listen(AnnouncementPosted::class, [SendLmsNotifications::class, 'announced']);
-        Event::listen(SnapshotFailed::class, [SendLmsNotifications::class, 'snapshotFailed']);
-        Event::listen(AssignmentPublished::class, CreateDriveCopies::class);
 
         // MAIL-3: FastUNB allows 300 requests per minute.
         RateLimiter::for('fastunb', fn () => Limit::perMinute(300));

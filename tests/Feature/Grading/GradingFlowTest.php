@@ -4,6 +4,7 @@ use App\Modules\Courses\Enums\TaPermission;
 use App\Modules\Courses\Models\Enrollment;
 use App\Modules\Grading\Actions\SaveRubric;
 use App\Modules\Grading\Models\Grade;
+use App\Modules\Institutions\Models\InstitutionMember;
 use App\Modules\Submissions\Enums\SubmissionState;
 use Tests\Support\Classroom;
 
@@ -126,4 +127,77 @@ test('my grades shows released points and the total', function () {
     $this->actingAs($class->student)->get($class->url("sections/{$class->section->id}/my-grades"))
         ->assertOk()
         ->assertInertia(fn ($page) => $page->component('grading/my-grades')->where('row.percent', '50.00'));
+});
+
+test('staff read and post class comments on the grading page (COM-1)', function () {
+    $class = Classroom::make();
+    $this->actingAs($class->student)->post($class->url("assignments/{$class->assignmentSection->id}/comments"), ['body' => 'ข้อ 3 ใช้ elif ได้ไหม'])->assertRedirect();
+    $this->actingAs($class->instructor)->post($class->url("assignments/{$class->assignmentSection->id}/comments"), ['body' => 'ได้ครับ'])->assertRedirect();
+
+    $this->get($class->url("publications/{$class->assignmentSection->id}/grading"))
+        ->assertInertia(fn ($page) => $page->loadDeferredProps(fn ($page) => $page
+            ->where('publicComments.0.body', 'ข้อ 3 ใช้ elif ได้ไหม')
+            ->where('publicComments.1.body', 'ได้ครับ')));
+});
+
+test('the grading list carries email and student code for the search box', function () {
+    $class = Classroom::make();
+    $class->run(fn () => InstitutionMember::query()
+        ->where('user_id', $class->student->id)->update(['student_code' => '6509999']));
+
+    $this->actingAs($class->instructor)->get($class->url("publications/{$class->assignmentSection->id}/grading"))
+        ->assertInertia(fn ($page) => $page
+            ->where('rows.0.email', $class->student->email)
+            ->where('rows.0.studentCode', '6509999'));
+});
+
+test('students see the released rubric breakdown, not later draft edits', function () {
+    $class = Classroom::make();
+    submitted($class);
+    $rubric = $class->run(fn () => app(SaveRubric::class)->handle($class->assignment, [
+        ['title' => 'Content', 'points' => 12],
+        ['title' => 'Sources', 'points' => 8],
+    ]));
+    [$content, $sources] = $class->run(fn () => $rubric->criteria()->get()->all());
+    $page = $class->url("assignments/{$class->assignmentSection->id}");
+
+    $this->actingAs($class->instructor)->put($class->url("submissions/{$class->submission->id}/rubric"), ['scores' => [
+        $content->id => ['points' => 10, 'comment' => 'Clear argument'],
+        $sources->id => ['points' => 6],
+    ]])->assertRedirect();
+
+    // Draft only: nothing for the student yet.
+    $this->actingAs($class->student)->get($page)->assertInertia(fn ($p) => $p->where('submission.grade', null));
+
+    $this->actingAs($class->instructor)->post($class->url("publications/{$class->assignmentSection->id}/release"), ['submission_ids' => [$class->submission->id]]);
+
+    $this->actingAs($class->student)->get($page)->assertInertia(fn ($p) => $p
+        ->where('submission.grade.rubric.0.title', 'Content')
+        ->where('submission.grade.rubric.0.points', '10.00')
+        ->where('submission.grade.rubric.0.max', '12.00')
+        ->where('submission.grade.rubric.0.comment', 'Clear argument')
+        ->where('submission.grade.rubric.1.points', '6.00'));
+
+    // A new draft after release stays hidden until it is released again.
+    $this->actingAs($class->instructor)->put($class->url("submissions/{$class->submission->id}/rubric"), ['scores' => [
+        $content->id => ['points' => 4],
+        $sources->id => ['points' => 2],
+    ]]);
+
+    $this->actingAs($class->student)->get($page)->assertInertia(fn ($p) => $p
+        ->where('submission.grade.rubric.0.points', '10.00'));
+});
+
+test('a total typed by hand over the rubric releases without a breakdown', function () {
+    $class = Classroom::make();
+    submitted($class);
+    $rubric = $class->run(fn () => app(SaveRubric::class)->handle($class->assignment, [['title' => 'Content', 'points' => 20]]));
+    $content = $class->run(fn () => $rubric->criteria()->firstOrFail());
+
+    $this->actingAs($class->instructor)->put($class->url("submissions/{$class->submission->id}/rubric"), ['scores' => [$content->id => ['points' => 10]]]);
+    $this->put($class->url("submissions/{$class->submission->id}/grade"), ['points' => 15]);
+    $this->post($class->url("publications/{$class->assignmentSection->id}/release"), ['submission_ids' => [$class->submission->id]]);
+
+    $this->actingAs($class->student)->get($class->url("assignments/{$class->assignmentSection->id}"))
+        ->assertInertia(fn ($p) => $p->where('submission.grade.points', '15.00')->where('submission.grade.rubric', null));
 });

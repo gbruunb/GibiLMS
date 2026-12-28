@@ -1,5 +1,6 @@
 import { Head } from '@inertiajs/react';
 import { PageBody, PageHeader } from '@/components/page-header';
+import { Badge } from '@/components/ui/badge';
 import { SubmissionStatus } from '@/components/lms/submission-status';
 import type { SubmissionState } from '@/components/lms/submission-status';
 import {
@@ -65,7 +66,19 @@ export default function MyGrades({
             <PageBody>
                 <PageHeader
                     title={t('My grades')}
-                    description={`${section.course.code} ${section.course.title} · ${section.name}`}
+                    eyebrow={
+                        <>
+                            <Badge className="tabular">
+                                {section.course.code}
+                            </Badge>
+                            <span className="truncate">
+                                {section.course.title}
+                            </span>
+                            <Badge variant="neutral" size="sm">
+                                {section.name}
+                            </Badge>
+                        </>
+                    }
                     back={{
                         href: path(`sections/${section.id}`),
                         label: section.course.title,
@@ -135,7 +148,7 @@ export default function MyGrades({
                     </ul>
                 </section>
 
-                <div className="overflow-x-auto rounded-lg border bg-card">
+                <div className="overflow-hidden rounded-xl border bg-card shadow-xs">
                     <Table>
                         <TableHeader>
                             <TableRow>

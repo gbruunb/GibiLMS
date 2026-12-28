@@ -38,7 +38,7 @@ export function UserMenuContent({ user }: { user: User }) {
                     <UserInfo user={user} showEmail={true} />
                 </div>
                 {user.google_email && user.google_email !== user.email && (
-                    // AUTH-2: show which Google account Drive will use.
+                    // AUTH-2: show which Google account is connected.
                     <p className="px-1 pb-1.5 text-xs text-muted-foreground">
                         {t('Google: :email', { email: user.google_email })}
                     </p>

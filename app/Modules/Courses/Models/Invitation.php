@@ -14,13 +14,15 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $institution_id
  * @property int|null $section_id
  * @property string $email
+ * @property string|null $student_code From the roster file, applied on accept
+ * @property string|null $name
  * @property string $role
  * @property string $token_hash
  * @property CarbonImmutable $expires_at
  * @property CarbonImmutable|null $accepted_at
  * @property-read Section|null $section
  */
-#[Fillable(['section_id', 'email', 'role', 'token_hash', 'invited_by', 'expires_at', 'accepted_at', 'accepted_by'])]
+#[Fillable(['section_id', 'email', 'student_code', 'name', 'role', 'token_hash', 'invited_by', 'expires_at', 'accepted_at', 'accepted_by'])]
 #[Hidden(['token_hash'])]
 class Invitation extends Model
 {
@@ -41,6 +43,6 @@ class Invitation extends Model
 
     public function isUsable(): bool
     {
-        return $this->accepted_at === null && $this->expires_at->isFuture();
+        return $this->accepted_at === null && $this->expires_at->isFuture() && $this->institution?->status === 'active';
     }
 }

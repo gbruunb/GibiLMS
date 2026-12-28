@@ -2,11 +2,11 @@
 
 namespace App\Modules\Notifications\Actions;
 
+use App\Models\User;
 use App\Modules\Assignments\Enums\PublishStatus;
 use App\Modules\Assignments\Models\AssignmentSection;
 use App\Modules\Courses\Models\Enrollment;
 use App\Modules\Notifications\Listeners\SendLmsNotifications;
-use App\Modules\Notifications\Notifications\LmsNotification;
 use App\Modules\Submissions\Models\Submission;
 use App\Support\Tenancy\Tenancy;
 use Illuminate\Support\Facades\DB;
@@ -29,24 +29,22 @@ final class SendDueReminders
         $sent = 0;
 
         foreach ($due as $as) {
-            $sent += Tenancy::run($as->institution_id, function () use ($as) {
+            $sent += Tenancy::run($as->institution_id, fn () => DB::transaction(function () use ($as) {
                 $done = Submission::query()->where('assignment_section_id', $as->id)->whereNotIn('state', ['not_submitted', 'returned'])->pluck('user_id');
-                $already = DB::table('notifications')
-                    ->where('type', LmsNotification::class)
-                    ->where('data->kind', 'assignment_due')
-                    ->where('data->url', route('assignments.show', ['institution' => $as->institution->slug, 'assignmentSection' => $as->id]))
-                    ->pluck('notifiable_id');
-
                 $students = Enrollment::query()->with('user')->where('section_id', $as->section_id)->where('role', 'student')->where('status', 'active')
-                    ->whereNotIn('user_id', $done->merge($already))
-                    ->get()->map(fn (Enrollment $e) => $e->user)->values();
+                    ->whereNotIn('user_id', $done)
+                    ->get()->map(fn (Enrollment $e) => $e->user)
+                    // The row is the record that they were reminded; a second one is refused.
+                    ->filter(fn (User $u) => DB::table('due_reminders')->insertOrIgnore([
+                        'institution_id' => $as->institution_id, 'assignment_section_id' => $as->id, 'user_id' => $u->id, 'due_at' => $as->due_at, 'created_at' => now(),
+                    ]) === 1)->values();
 
                 if ($students->isNotEmpty()) {
                     Notification::send($students, $this->notifications->make($as, 'assignment_due'));
                 }
 
                 return $students->count();
-            });
+            }));
         }
 
         return $sent;

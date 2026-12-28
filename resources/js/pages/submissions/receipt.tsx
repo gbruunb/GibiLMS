@@ -2,6 +2,7 @@ import { Head, Link } from '@inertiajs/react';
 import { ArrowLeft, CircleCheck, Printer } from 'lucide-react';
 import { SubmissionReceipt } from '@/components/lms/submission-receipt';
 import { PageBody } from '@/components/page-header';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useT } from '@/lib/i18n';
 import type { AttachmentData } from '@/types';
@@ -26,27 +27,25 @@ export default function Receipt({ version, assignment, student }: Props) {
     return (
         <>
             <Head title={t('Receipt :code', { code: version.receiptCode })} />
-            <PageBody>
-                <div className="max-w-2xl space-y-6">
-                    <div className="flex items-start gap-3">
-                        <CircleCheck
-                            aria-hidden="true"
-                            className="mt-1 size-7 text-status-graded"
-                        />
-                        <div>
-                            <h1 className="text-2xl font-semibold">
-                                {t('Submitted')}
-                            </h1>
-                            <p className="text-muted-foreground">
-                                {assignment.title} · {assignment.course}
-                            </p>
-                            <p className="text-sm text-muted-foreground">
+            <PageBody width="narrow">
+                <div className="space-y-6">
+                    <div className="space-y-2">
+                        <Badge variant="success" size="lg">
+                            <CircleCheck aria-hidden="true" />
+                            {t('Submitted')}
+                        </Badge>
+                        <h1 className="text-2xl font-semibold sm:text-3xl">
+                            {assignment.title}
+                        </h1>
+                        <p className="flex flex-wrap items-center gap-2 text-muted-foreground">
+                            <span>{assignment.course}</span>
+                            <Badge variant="neutral" size="sm">
                                 {t(':name, version :n', {
                                     name: student,
                                     n: version.number,
                                 })}
-                            </p>
-                        </div>
+                            </Badge>
+                        </p>
                     </div>
                     <SubmissionReceipt
                         submittedAt={version.submittedAt}

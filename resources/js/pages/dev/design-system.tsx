@@ -1,7 +1,10 @@
 import { Head, usePage } from '@inertiajs/react';
 import { BareHeader } from '@/components/bare-header';
 import {
+    BadgeSection,
     ButtonSection,
+    CardSection,
+    FieldSection,
     FormSection,
 } from '@/components/design-system/controls';
 import {
@@ -39,6 +42,9 @@ export default function DesignSystem() {
                 <ColorSection />
                 <TypeSection />
                 <ButtonSection />
+                <BadgeSection />
+                <CardSection />
+                <FieldSection />
                 <FormSection />
                 <StatusSection />
                 <AssignmentSection />

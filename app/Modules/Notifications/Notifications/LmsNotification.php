@@ -85,7 +85,8 @@ final class LmsNotification extends Notification implements ShouldQueue
             'institution_name' => $this->institution,
             'assignment_title' => $this->title,
             'assignment_url' => $this->url,
-            ...array_filter(['due_at' => $this->emailVariables['due_at'] ?? null]),
+            // Always sent: FastUNB rejects a send (422) when a template variable is missing.
+            'due_at' => $this->emailVariables['due_at'] ?? __('No due date'),
         ]);
     }
 
