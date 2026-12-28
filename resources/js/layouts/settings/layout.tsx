@@ -33,7 +33,7 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
                 description={t('Manage your profile and account settings')}
             />
 
-            <div className="grid gap-6 lg:grid-cols-[14rem_minmax(0,1fr)]">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[14rem_minmax(0,1fr)]">
                 <aside>
                     <nav
                         className="flex gap-1 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible lg:pb-0"

@@ -11,6 +11,9 @@
  *   3. sticky-headers: the sidebar header and the top bar end at one line.
  *   4. thai-split: no line in a heading or dialog title starts with a Thai
  *      character that cannot start a word (a word cut in two).
+ *   5. clipped: nothing runs past the right edge of the screen and gets cut
+ *      off (main clips overflow, so 2. alone misses it), except inside a box
+ *      meant to scroll sideways, such as a tab row or a table.
  */
 export function layoutAudit(): string[] {
     const problems = [];
@@ -151,6 +154,41 @@ export function layoutAudit(): string[] {
             }
             lastTop = top;
         }
+    }
+
+    // 5. clipped
+    const scrollsSideways = (el) => {
+        for (
+            let a = el.parentElement;
+            a && a !== document.body;
+            a = a.parentElement
+        ) {
+            const o = getComputedStyle(a).overflowX;
+            if (o === 'auto' || o === 'scroll') return true;
+        }
+        return false;
+    };
+    const edge = document.documentElement.clientWidth;
+    const clipped = new Set();
+    for (const el of document.querySelectorAll('main *')) {
+        if (!visible(el) || el.closest('[data-sonner-toaster]')) continue;
+        const r = el.getBoundingClientRect();
+        if (r.right > edge + 1 && r.left < edge && !scrollsSideways(el)) {
+            // Report the outermost element that overflows, once.
+            let top = el;
+            while (
+                top.parentElement &&
+                top.parentElement.closest('main') &&
+                top.parentElement.getBoundingClientRect().right > edge + 1
+            )
+                top = top.parentElement;
+            clipped.add(top);
+        }
+    }
+    for (const el of clipped) {
+        problems.push(
+            `clipped: "${describe(el)}" (${el.tagName.toLowerCase()}) runs ${Math.round(el.getBoundingClientRect().right - edge)}px past the screen`,
+        );
     }
 
     return problems;

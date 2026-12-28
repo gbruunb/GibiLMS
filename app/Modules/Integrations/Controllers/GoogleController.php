@@ -34,6 +34,24 @@ final class GoogleController extends Controller
         return $this->google()->redirect();
     }
 
+    /**
+     * Confirms it is the account holder by signing in at Google again, in
+     * place of a password the account does not have. Google is asked to
+     * re-authenticate (max_age=0), so an unattended open session is not enough.
+     */
+    public function confirm(Request $request): RedirectResponse
+    {
+        $user = $request->user();
+
+        if ($user->password !== null || $user->googleAccount === null) {
+            return redirect()->route('security.edit');
+        }
+
+        $request->session()->put('google.confirm', $this->sameSitePath((string) $request->query('retry')) ?? route('security.edit', absolute: false));
+
+        return $this->google()->with(['max_age' => '0', 'prompt' => 'select_account'])->redirect();
+    }
+
     public function settings(Request $request): Response
     {
         $account = $request->user()->googleAccount;
@@ -55,7 +73,7 @@ final class GoogleController extends Controller
             if (! $request->has('error') && ! $e instanceof InvalidStateException) {
                 report($e);
             }
-            $request->session()->forget('google.connect');
+            $request->session()->forget(['google.connect', 'google.confirm']);
             Inertia::flash('toast', ['type' => 'error', 'message' => __('Google sign-in did not finish. Try again.')]);
 
             return redirect()->route($request->user() ? 'google.settings' : 'login');
@@ -63,6 +81,21 @@ final class GoogleController extends Controller
 
         $raw = $google->getRaw();
         $verified = (bool) ($raw['email_verified'] ?? $raw['verified_email'] ?? false);
+
+        $confirming = $request->session()->pull('google.confirm');
+
+        if ($confirming !== null && $request->user()) {
+            // Only the Google account already connected to this user counts.
+            if ($request->user()->googleAccount?->google_sub !== (string) $google->getId()) {
+                Inertia::flash('toast', ['type' => 'error', 'message' => __('That is not the Google account connected to this account.')]);
+
+                return redirect()->route('profile.edit');
+            }
+
+            $request->session()->passwordConfirmed();
+
+            return redirect()->to($confirming);
+        }
 
         try {
             if ($request->session()->pull('google.connect') && $request->user()) {
@@ -84,6 +117,21 @@ final class GoogleController extends Controller
         $request->session()->regenerate();
 
         return redirect()->intended(route('home'));
+    }
+
+    /** A path on this site to return to, never another host. */
+    private function sameSitePath(string $url): ?string
+    {
+        $path = parse_url($url, PHP_URL_PATH);
+        $host = parse_url($url, PHP_URL_HOST);
+
+        if (! is_string($path) || ! str_starts_with($path, '/') || str_starts_with($path, '//') || ($host !== null && $host !== request()->getHost())) {
+            return null;
+        }
+
+        $query = parse_url($url, PHP_URL_QUERY);
+
+        return $path.(is_string($query) ? '?'.$query : '');
     }
 
     private function google(): GoogleProvider

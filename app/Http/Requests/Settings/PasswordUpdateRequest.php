@@ -18,7 +18,9 @@ class PasswordUpdateRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'current_password' => $this->currentPasswordRules(),
+            // An account made with Google has no password yet; its first one
+            // needs no current password (the page itself asked to confirm).
+            'current_password' => $this->user()?->password === null ? ['prohibited'] : $this->currentPasswordRules(),
             'password' => $this->passwordRules(),
         ];
     }

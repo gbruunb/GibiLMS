@@ -121,7 +121,11 @@ class FortifyServiceProvider extends ServiceProvider
                 $back = route('profile.edit');
             }
 
-            Inertia::flash('confirmPassword', ['retry' => $retry]);
+            // No password (signed up with Google): the dialog offers Google instead.
+            $user = $request->user();
+            $withGoogle = $user !== null && $user->password === null && $user->googleAccount !== null;
+
+            Inertia::flash('confirmPassword', ['retry' => $retry, 'withGoogle' => $withGoogle]);
 
             return redirect()->to($back);
         });
