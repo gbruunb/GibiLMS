@@ -16,6 +16,8 @@ import ManageTwoFactor from '@/components/manage-two-factor';
 // oxfmt-ignore
 type Props = {
     passwordRules: string;
+    /** False for an account made with Google: there is no current password to ask for. */
+    hasPassword: boolean;
 } & ManagePasskeysProps &
     ManageTwoFactorProps;
 
@@ -31,10 +33,20 @@ export default function Security(props: Props) {
             <section className="space-y-6">
                 <Heading
                     variant="small"
-                    title={t('Change password')}
-                    description={t(
-                        'Use a long password you do not use anywhere else.',
-                    )}
+                    title={
+                        props.hasPassword
+                            ? t('Change password')
+                            : t('Set a password')
+                    }
+                    description={
+                        props.hasPassword
+                            ? t(
+                                  'Use a long password you do not use anywhere else.',
+                              )
+                            : t(
+                                  'You sign in with Google. A password lets you also sign in with your email.',
+                              )
+                    }
                 />
 
                 <Form
@@ -54,25 +66,31 @@ export default function Security(props: Props) {
                 >
                     {({ errors, processing }) => (
                         <>
+                            {props.hasPassword && (
+                                <Field
+                                    label={t('Current password')}
+                                    htmlFor="current_password"
+                                    error={errors.current_password}
+                                >
+                                    <PasswordInput
+                                        id="current_password"
+                                        ref={currentPasswordInput}
+                                        name="current_password"
+                                        autoComplete="current-password"
+                                        aria-invalid={
+                                            errors.current_password
+                                                ? true
+                                                : undefined
+                                        }
+                                    />
+                                </Field>
+                            )}
                             <Field
-                                label={t('Current password')}
-                                htmlFor="current_password"
-                                error={errors.current_password}
-                            >
-                                <PasswordInput
-                                    id="current_password"
-                                    ref={currentPasswordInput}
-                                    name="current_password"
-                                    autoComplete="current-password"
-                                    aria-invalid={
-                                        errors.current_password
-                                            ? true
-                                            : undefined
-                                    }
-                                />
-                            </Field>
-                            <Field
-                                label={t('New password')}
+                                label={
+                                    props.hasPassword
+                                        ? t('New password')
+                                        : t('Password')
+                                }
                                 htmlFor="password"
                                 error={errors.password}
                             >

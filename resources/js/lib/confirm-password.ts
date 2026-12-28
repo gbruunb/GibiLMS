@@ -10,9 +10,11 @@ import { useSyncExternalStore } from 'react';
  * they are.
  */
 type Visit = { url: string; method: Method; data: RequestPayload };
-type State = { open: boolean; retry: Visit | null };
+// withGoogle: the account has no password (signed up with Google), so the
+// dialog confirms with Google instead (GoogleController::confirm).
+type State = { open: boolean; retry: Visit | null; withGoogle: boolean };
 
-let state: State = { open: false, retry: null };
+let state: State = { open: false, retry: null, withGoogle: false };
 let lastVisit: Visit | null = null;
 const listeners = new Set<() => void>();
 
@@ -36,7 +38,7 @@ router.on('before', (event) => {
 
 router.on('flash', (event) => {
     const request = event.detail.flash?.confirmPassword as
-        | { retry?: string | null }
+        | { retry?: string | null; withGoogle?: boolean }
         | undefined;
 
     if (!request) {
@@ -52,15 +54,15 @@ router.on('flash', (event) => {
             : null);
 
     lastVisit = null;
-    emit({ open: true, retry });
+    emit({ open: true, retry, withGoogle: request.withGoogle === true });
 });
 
 export const confirmPassword = {
-    cancel: () => emit({ open: false, retry: null }),
+    cancel: () => emit({ open: false, retry: null, withGoogle: false }),
     confirmed: () => {
         const retry = state.retry;
 
-        emit({ open: false, retry: null });
+        emit({ open: false, retry: null, withGoogle: false });
 
         if (retry) {
             router.visit(retry.url, {

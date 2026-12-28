@@ -34,6 +34,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::get('settings/google', [GoogleController::class, 'settings'])->name('google.settings');
     Route::get('settings/google/connect', [GoogleController::class, 'connect'])->name('google.connect');
+    // Re-sign-in with Google instead of a password, for accounts that have none.
+    Route::get('settings/google/confirm', [GoogleController::class, 'confirm'])->middleware('throttle:6,1')->name('google.confirm');
     Route::delete('settings/google', [GoogleController::class, 'disconnect'])->name('google.disconnect');
 });
 

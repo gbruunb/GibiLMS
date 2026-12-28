@@ -42,6 +42,7 @@ class SecurityController extends Controller
                     ->all()
                 : [],
             'passwordRules' => Password::defaults()->toPasswordRulesString(),
+            'hasPassword' => $request->user()->password !== null,
             'sessions' => DB::table('sessions')
                 ->where('user_id', $request->user()->id)
                 ->orderByDesc('last_activity')

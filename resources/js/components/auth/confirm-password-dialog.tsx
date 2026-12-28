@@ -1,5 +1,6 @@
 import { ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { GoogleMark } from '@/components/auth/google-mark';
 import { OrDivider } from '@/components/auth/or-divider';
 import PasskeyVerify from '@/components/passkey-verify';
 import PasswordInput from '@/components/password-input';
@@ -21,12 +22,17 @@ import {
 import { confirmPassword, useConfirmPassword } from '@/lib/confirm-password';
 import { useT } from '@/lib/i18n';
 import { csrfToken } from '@/lib/upload';
+import { confirm as googleConfirm } from '@/routes/google';
 import { store } from '@/routes/password/confirm';
 
-/** Asks for the password again before a security change, over the current page. */
+/**
+ * Asks for the password again before a security change, over the current
+ * page. An account with no password (signed up with Google) confirms by
+ * signing in at Google again instead.
+ */
 export function ConfirmPasswordDialog() {
     const t = useT();
-    const { open } = useConfirmPassword();
+    const { open, retry, withGoogle } = useConfirmPassword();
     const [password, setPassword] = useState('');
     const [error, setError] = useState<string | null>(null);
     const [processing, setProcessing] = useState(false);
@@ -89,65 +95,106 @@ export function ConfirmPasswordDialog() {
         }
     };
 
+    // Back to the page that asked, or to this one if it was a form send.
+    const back = retry?.method === 'get' ? retry.url : window.location.href;
+
     return (
         <Dialog
             open={open}
             onOpenChange={(o) => !o && confirmPassword.cancel()}
         >
             <DialogContent className="sm:max-w-md">
-                <form className="grid gap-5" onSubmit={submit}>
-                    <DialogHeader>
-                        <span className="mb-1 flex size-11 items-center justify-center rounded-xl bg-primary-soft text-primary-soft-foreground">
-                            <ShieldCheck
-                                aria-hidden="true"
-                                className="size-5"
+                {withGoogle ? (
+                    <div className="grid gap-5">
+                        <DialogHeader>
+                            <span className="mb-1 flex size-11 items-center justify-center rounded-xl bg-primary-soft text-primary-soft-foreground">
+                                <ShieldCheck
+                                    aria-hidden="true"
+                                    className="size-5"
+                                />
+                            </span>
+                            <DialogTitle>{t('Confirm it is you')}</DialogTitle>
+                            <DialogDescription>
+                                {t(
+                                    'This area changes your security settings. Your account signs in with Google and has no password yet, so confirm with Google to continue.',
+                                )}
+                            </DialogDescription>
+                        </DialogHeader>
+                        <Button size="lg" className="w-full" asChild>
+                            <a
+                                href={googleConfirm.url({
+                                    query: { retry: back },
+                                })}
+                            >
+                                <GoogleMark />
+                                {t('Confirm with Google')}
+                            </a>
+                        </Button>
+                        <DialogFooter>
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                onClick={() => confirmPassword.cancel()}
+                            >
+                                {t('Cancel')}
+                            </Button>
+                        </DialogFooter>
+                    </div>
+                ) : (
+                    <form className="grid gap-5" onSubmit={submit}>
+                        <DialogHeader>
+                            <span className="mb-1 flex size-11 items-center justify-center rounded-xl bg-primary-soft text-primary-soft-foreground">
+                                <ShieldCheck
+                                    aria-hidden="true"
+                                    className="size-5"
+                                />
+                            </span>
+                            <DialogTitle>{t('Confirm it is you')}</DialogTitle>
+                            <DialogDescription>
+                                {t(
+                                    'This area changes your security settings. Enter your password to continue.',
+                                )}
+                            </DialogDescription>
+                        </DialogHeader>
+
+                        <Field
+                            label={t('Password')}
+                            htmlFor="confirm-password"
+                            error={error ?? undefined}
+                        >
+                            <PasswordInput
+                                id="confirm-password"
+                                key={attempt}
+                                data-shake={attempt > 0 ? '' : undefined}
+                                name="password"
+                                autoComplete="current-password"
+                                value={password}
+                                onChange={(e) => setPassword(e.target.value)}
+                                aria-invalid={error ? true : undefined}
+                                required
+                                autoFocus
                             />
-                        </span>
-                        <DialogTitle>{t('Confirm it is you')}</DialogTitle>
-                        <DialogDescription>
-                            {t(
-                                'This area changes your security settings. Enter your password to continue.',
-                            )}
-                        </DialogDescription>
-                    </DialogHeader>
+                        </Field>
 
-                    <Field
-                        label={t('Password')}
-                        htmlFor="confirm-password"
-                        error={error ?? undefined}
-                    >
-                        <PasswordInput
-                            id="confirm-password"
-                            key={attempt}
-                            data-shake={attempt > 0 ? '' : undefined}
-                            name="password"
-                            autoComplete="current-password"
-                            value={password}
-                            onChange={(e) => setPassword(e.target.value)}
-                            aria-invalid={error ? true : undefined}
-                            required
-                            autoFocus
-                        />
-                    </Field>
-
-                    <DialogFooter>
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            onClick={() => confirmPassword.cancel()}
-                        >
-                            {t('Cancel')}
-                        </Button>
-                        <Button
-                            type="submit"
-                            disabled={processing || password === ''}
-                            data-test="confirm-password-button"
-                        >
-                            {processing && <Spinner />}
-                            {t('Confirm')}
-                        </Button>
-                    </DialogFooter>
-                </form>
+                        <DialogFooter>
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                onClick={() => confirmPassword.cancel()}
+                            >
+                                {t('Cancel')}
+                            </Button>
+                            <Button
+                                type="submit"
+                                disabled={processing || password === ''}
+                                data-test="confirm-password-button"
+                            >
+                                {processing && <Spinner />}
+                                {t('Confirm')}
+                            </Button>
+                        </DialogFooter>
+                    </form>
+                )}
 
                 <OrDivider label={t('or')} />
                 <PasskeyVerify
