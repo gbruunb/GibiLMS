@@ -35,6 +35,9 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: npm run check
+      # @/routes and @/actions are generated (git-ignored); a build makes
+      # them locally, this job does not build.
+      - run: php artisan wayfinder:generate --with-form
       - run: npm run types:check
       - run: npm run copy:check
       - run: npm run i18n:check
